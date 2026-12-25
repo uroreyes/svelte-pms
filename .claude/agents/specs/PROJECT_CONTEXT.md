@@ -82,7 +82,8 @@ One app — no monorepo, no separate API server, no Prisma, no Supabase, no Reac
 - Guest ID numbers are stored only as `v1:<keyId>:<iv>:<tag>:<ct>` envelopes (`encryptField`, AAD `guest:<guestId>`) — enforced by CHECK `guest_id_document_number_encrypted`; display uses `id_document_last4` + `maskIdDocument`; no read model loads the ciphertext and nothing decrypts outside rotation. Rotation: `pii:reencrypt` with the old key in `PII_ENCRYPTION_PREVIOUS_KEYS`.
 - `role_permission` stores only overrides of `DEFAULT_GRANTS`; never a row for ADMIN (CHECK `role_permission_not_admin`); `roles.manage` is locked to ADMIN. Saves lock the property row `FOR NO KEY UPDATE` (`lockPermissionMatrix`).
 - Staff management: every `staff.*` command calls `lockStaffDirectory` (property row `FOR NO KEY UPDATE`, then reloads the actor's permissions — never trust `ctx.permissions` for role checks) then `lockTarget`; subset rule `assertCanManageRole`; last-active-ADMIN guard; deactivate/reset revoke sessions in the same tx (`revokeUserSessions`). `is_system` users are never active and never addressable. Emails are stored lowercase.
-- Lock order within a transaction: reservation → folios (by id) → inventory (room type id, then date).
+- Lock order within a transaction: reservation → folios (by id) → inventory (room type id, then date). Public booking: client advisory lock → `booking_hold` row → inventory.
+- Availability = `available - sold - unexpired holds` (`heldByDate`, always read after `lockInventory`). A guest's own hold never counts against them; OTA/iCal ingest (`flag`) ignores holds. Expiry uses the DB clock; no job needed.
 
 ## 6 · Commands (WSL has no Node — run from the repo root through Docker)
 

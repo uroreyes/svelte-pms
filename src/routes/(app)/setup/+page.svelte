@@ -30,7 +30,8 @@
 			childPolicy: prop.childPolicy,
 			extraBedPolicy: prop.extraBedPolicy,
 			petPolicy: prop.petPolicy,
-			bookingTerms: prop.bookingTerms
+			bookingTerms: prop.bookingTerms,
+			holdMinutes: prop.holdMinutes
 		}));
 	}
 </script>
@@ -45,6 +46,11 @@
 		<div>
 			<label class="label" for="p-pm">Room charge posting</label>
 			<select id="p-pm" class="input" bind:value={prop.roomPostingMode}>{#each ROOM_POSTING_MODES as m (m)}<option value={m}>{m === 'UPFRONT' ? 'Whole stay at check-in' : 'Nightly (night audit)'}</option>{/each}</select>
+		</div>
+		<div>
+			<label class="label" for="p-hm">Room hold time (minutes)</label>
+			<input id="p-hm" type="number" class="input" min="1" max="60" step="1" required aria-describedby="p-hm-hint" bind:value={prop.holdMinutes} />
+			<p id="p-hm-hint" class="mt-1 text-xs text-slate-500">How long the online booking page reserves a guest's rooms.</p>
 		</div>
 		<div class="sm:col-span-2">
 			<label class="label" for="p-bt">Bank deposit details</label>

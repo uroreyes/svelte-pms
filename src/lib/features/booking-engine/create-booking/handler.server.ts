@@ -1,11 +1,13 @@
+import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { booking, guest } from '$lib/server/db/schema';
+import { booking, bookingHold, bookingHoldRoom, guest } from '$lib/server/db/schema';
 import type { Tx } from '$lib/server/db/client';
 import type { PublicCommandHandler } from '$lib/server/cqrs/execute';
 import { conflict, invalid } from '$lib/server/cqrs/errors';
 import { businessDate, loadPropertyBySlug } from '$lib/server/domain/property';
 import { createReservation, uniqueConfirmationCode } from '$lib/server/domain/reservations';
-import type { CreateBooking } from './contract';
+import { lockHold } from '../holds.server';
+import type { CreateBooking, CreatedBooking } from './contract';
 
 async function bookingCode(tx: Tx): Promise<string> {
 	for (let i = 0; i < 5; i++) {
@@ -19,9 +21,19 @@ async function bookingCode(tx: Tx): Promise<string> {
 /**
  * Instant direct booking for 1–5 rooms. All rooms succeed or none do (one transaction).
  * Rooms are processed in room-type order so concurrent multi-room bookings lock inventory consistently.
+ * With a holdId the booking is idempotent: the hold row lock serializes submits and an identical retry gets the first ack.
  */
-export const createBooking: PublicCommandHandler<typeof CreateBooking> = async ({ property, rooms, guest: g, ...input }, { db, now }) => {
-	const p = await loadPropertyBySlug(db, property);
+export const createBooking: PublicCommandHandler<typeof CreateBooking> = async (input, { db, now }) => {
+	const { rooms, guest: g } = input;
+	const p = await loadPropertyBySlug(db, input.property);
+	const requestHash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+	const hold = input.holdId ? await lockHold(db, p.id, input.holdId) : null;
+	if (hold?.result) {
+		if (hold.requestHash === requestHash) return { ...hold.result, replayed: true };
+		const code = hold.result.confirmationCode;
+		throw conflict(`You already booked with this session. Your booking code is ${code}.`, { bookedCode: code });
+	}
+	if (input.holdId && !hold?.active) throw conflict('Your session has expired — refresh to continue', { expired: true });
 	if (input.checkIn < businessDate(p, now)) throw invalid('Check-in cannot be in the past');
 	if (input.paymentChoice === 'BANK_TRANSFER' && !p.bankTransferDetails.trim()) throw invalid('Bank transfer is not available for this property');
 
@@ -58,6 +70,7 @@ export const createBooking: PublicCommandHandler<typeof CreateBooking> = async (
 			guest: g,
 			guestId: guestRow!.id,
 			bookingId: b!.id,
+			holdId: hold?.id,
 			source: 'DIRECT',
 			notes: input.notes,
 			overbookPolicy: 'reject'
@@ -68,9 +81,14 @@ export const createBooking: PublicCommandHandler<typeof CreateBooking> = async (
 	if (totalCents !== input.expectedTotalCents) {
 		throw conflict('The price for this stay has changed — please review the new total', { totalCents });
 	}
-	return {
+	const result: CreatedBooking = {
 		confirmationCode: b!.confirmationCode,
 		totalCents,
 		rooms: created.sort((a, c) => a.i - c.i).map(({ confirmationCode, totalCents: t }) => ({ confirmationCode, totalCents: t }))
 	};
+	if (hold) {
+		await db.delete(bookingHoldRoom).where(eq(bookingHoldRoom.holdId, hold.id));
+		await db.update(bookingHold).set({ result, requestHash }).where(eq(bookingHold.id, hold.id));
+	}
+	return result;
 };

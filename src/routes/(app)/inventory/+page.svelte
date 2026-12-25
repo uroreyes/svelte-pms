@@ -62,10 +62,11 @@
 								class="w-full rounded px-1 py-1 text-center leading-tight disabled:cursor-default
 									{c.isClosed ? 'bg-rose-100 text-rose-800' : c.remaining === 0 ? 'bg-amber-100' : 'bg-emerald-50 hover:bg-emerald-100'}
 									{selected?.typeId === t.id && selected?.date === c.date ? 'ring-2 ring-brand-500' : ''}"
-								title="{c.soldCount} sold of {c.availableCount}{c.minLos ? ` · MinLOS ${c.minLos}` : ''}{c.isClosed ? ' · stop-sell' : ''}"
+								title="{c.soldCount} sold · {c.heldCount} held of {c.availableCount}{c.minLos ? ` · MinLOS ${c.minLos}` : ''}{c.isClosed ? ' · stop-sell' : ''}"
 							>
 								<div class="font-semibold">{c.remaining}<span class="font-normal text-slate-400">/{c.availableCount}</span></div>
 								<div class={c.isOverride ? 'font-semibold text-brand-700' : 'text-slate-600'}>{money(c.rateCents)}</div>
+								{#if c.heldCount > 0}<div class="text-[10px] text-amber-700">{c.heldCount} held</div>{/if}
 								{#if c.minLos}<div class="text-[10px] text-slate-500">≥{c.minLos}n</div>{/if}
 							</button>
 						</td>

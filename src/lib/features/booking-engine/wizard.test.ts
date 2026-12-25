@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AvailabilityOffer } from './search-availability/contract';
-import { cartTotal, clearDraft, emptyDraft, fromNightCents, isSoldOut, loadDraft, missingStep, parseDraft, resolveCart, saveDraft, stepPath, type Draft } from './wizard';
+import { cartTotal, clearDraft, emptyDraft, formatCountdown, fromNightCents, isSoldOut, loadDraft, missingStep, newHoldId, parseDraft, resolveCart, saveDraft, stepPath, type Draft } from './wizard';
 
 const EMPTY: Draft = {
+	holdId: '',
 	checkIn: null,
 	checkOut: null,
 	adults: 2,
@@ -56,6 +57,12 @@ describe('draft parsing', () => {
 		const draft: Draft = { ...complete(), paymentChoice: 'BANK_TRANSFER' };
 		expect(parseDraft(JSON.stringify(draft))).toEqual(draft);
 		expect(parseDraft(JSON.stringify({ ...draft, paymentChoice: 'CARD' })).paymentChoice).toBe('PAY_AT_HOTEL');
+	});
+
+	it('drops a malformed holdId to an empty string and keeps a valid one', () => {
+		const id = newHoldId();
+		expect(parseDraft(JSON.stringify({ holdId: 'not-a-uuid' })).holdId).toBe('');
+		expect(parseDraft(JSON.stringify({ holdId: id })).holdId).toBe(id);
 	});
 
 	it('never shares mutable state between empty drafts', () => {
@@ -137,6 +144,25 @@ describe('from price', () => {
 	it('is null when nothing can be booked', () => {
 		expect(fromNightCents([])).toBeNull();
 		expect(fromNightCents([priced([5_000], false)])).toBeNull();
+	});
+});
+
+describe('hold id', () => {
+	it('is a fresh RFC 4122 v4 UUID on every call', () => {
+		const a = newHoldId();
+		const b = newHoldId();
+		expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+		expect(b).not.toBe(a);
+	});
+});
+
+describe('countdown', () => {
+	it('formats minutes and zero-padded seconds, clamping at zero', () => {
+		expect(formatCountdown(600)).toBe('10:00');
+		expect(formatCountdown(61)).toBe('1:01');
+		expect(formatCountdown(9)).toBe('0:09');
+		expect(formatCountdown(0)).toBe('0:00');
+		expect(formatCountdown(-5)).toBe('0:00');
 	});
 });
 

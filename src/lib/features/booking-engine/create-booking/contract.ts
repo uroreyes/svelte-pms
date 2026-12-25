@@ -8,6 +8,8 @@ export interface CreatedBooking {
 	confirmationCode: string;
 	totalCents: number;
 	rooms: { confirmationCode: string; totalCents: number }[];
+	/** This hold was already booked with the same request; nothing was written. */
+	replayed?: true;
 }
 
 export const CreateBooking = command<CreatedBooking>()({
@@ -16,6 +18,8 @@ export const CreateBooking = command<CreatedBooking>()({
 	permission: 'public',
 	input: z.object({
 		property: z.string().regex(/^[a-z0-9-]{1,60}$/),
+		/** The guest's room hold; also the idempotency key. Omitted = no hold and no replay protection. */
+		holdId: id.optional(),
 		checkIn: isoDate,
 		checkOut: isoDate,
 		rooms: z

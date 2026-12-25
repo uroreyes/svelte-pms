@@ -5,6 +5,8 @@ export interface DayInventory {
 	date: IsoDate;
 	availableCount: number;
 	soldCount: number;
+	/** Rooms in other guests' active holds. Absent = no holds counted. */
+	heldCount?: number;
 	rateCents: number;
 	minLos: number | null;
 	isClosed: boolean;
@@ -16,8 +18,8 @@ export type StayVerdict =
 	| { bookable: true; remaining: number }
 	| { bookable: false; reason: UnavailableReason; date: IsoDate | null; message: string };
 
-export function remainingOf(day: Pick<DayInventory, 'availableCount' | 'soldCount'>): number {
-	return Math.max(0, day.availableCount - day.soldCount);
+export function remainingOf(day: Pick<DayInventory, 'availableCount' | 'soldCount' | 'heldCount'>): number {
+	return Math.max(0, day.availableCount - day.soldCount - (day.heldCount ?? 0));
 }
 
 /**

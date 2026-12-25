@@ -20,7 +20,7 @@ export const getBookingCalendar: PublicQueryHandler<typeof GetBookingCalendar> =
 
 	const types = await db.select().from(roomType).where(and(eq(roomType.propertyId, p.id), input.roomTypeId ? eq(roomType.id, input.roomTypeId) : undefined));
 	if (input.roomTypeId && types.length === 0) throw notFound('Room type');
-	const [inventory, plans] = await Promise.all([readInventory(db, p.id, from, end), plansForTypes(db, p.id, types)]);
+	const [inventory, plans] = await Promise.all([readInventory(db, p.id, from, end, undefined, { excludeHoldId: input.holdId }), plansForTypes(db, p.id, types)]);
 	const planDays = await loadPlanDays(db, [...plans.values()].flat().map((x) => x.id), from, end);
 
 	const days: CalendarDay[] = nightsOf(from, end).map((date, i) => {

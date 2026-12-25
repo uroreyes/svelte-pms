@@ -14,7 +14,7 @@ export const getInventoryGrid: QueryHandler<typeof GetInventoryGrid> = async ({ 
 		loadProperty(db, actor.propertyId),
 		db.select().from(roomType).where(eq(roomType.propertyId, actor.propertyId)).orderBy(asc(roomType.name))
 	]);
-	const [inventory, counts] = await Promise.all([readInventory(db, actor.propertyId, from, addDays(to, 1)), unitCounts(db, types.map((t) => t.id))]);
+	const [inventory, counts] = await Promise.all([readInventory(db, actor.propertyId, from, addDays(to, 1), undefined, {}), unitCounts(db, types.map((t) => t.id))]);
 	const plans = await plansForTypes(db, actor.propertyId, types);
 	return {
 		month,
@@ -29,6 +29,7 @@ export const getInventoryGrid: QueryHandler<typeof GetInventoryGrid> = async ({ 
 			cells: (inventory.get(t.id) ?? []).map((d) => ({
 				...d,
 				remaining: remainingOf(d),
+				heldCount: d.heldCount ?? 0,
 				isOverride: d.rateCents !== t.baseRateCents
 			}))
 		}))

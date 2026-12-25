@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { query } from '$lib/shared/cqrs/contract';
-import { isoDate, qsInt } from '$lib/shared/cqrs/schemas';
+import { id, isoDate, qsInt } from '$lib/shared/cqrs/schemas';
 import type { UnavailableReason } from '$lib/shared/domain/availability';
 import type { StayQuote } from '$lib/shared/domain/money';
 
@@ -52,7 +52,9 @@ export const SearchAvailability = query<AvailabilityView>()({
 			checkOut: isoDate,
 			/** Party per room. */
 			adults: qsInt(1, 20).default(2),
-			children: qsInt(0, 20).default(0)
+			children: qsInt(0, 20).default(0),
+			/** The guest's own hold: their rooms do not count against them. */
+			holdId: id.optional()
 		})
 		.refine((v) => v.checkOut > v.checkIn, { message: 'Check-out must be after check-in', path: ['checkOut'] })
 });

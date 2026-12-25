@@ -125,7 +125,7 @@ export function publicCommand<C extends CommandContract>(contract: C, handler: P
 			contract.name,
 			async () => {
 				guardRate(event, contract.name, opts.rate.limit, opts.rate.windowMs);
-				return executePublicCommand(contract, handler, await readJsonBody(event.request), { db: getDb() });
+				return executePublicCommand(contract, handler, await readJsonBody(event.request), { db: getDb(), clientKey: event.getClientAddress() });
 			},
 			201
 		);

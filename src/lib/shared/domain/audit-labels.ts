@@ -6,6 +6,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'auth.loginFailed': 'Failed sign-in',
 	'auth.logout': 'Signed out',
 	'bookingEngine.book': 'Online booking',
+	'bookingEngine.hold': 'Room hold changed',
 	'channels.ingestReservation': 'OTA reservation received',
 	'channels.processOutbox': 'ARI pushed to channels',
 	'channels.syncIcal': 'iCal sync',

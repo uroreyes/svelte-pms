@@ -37,6 +37,8 @@ export interface PublicQueryCtx {
 export interface PublicCommandCtx {
 	db: Tx;
 	now: Date;
+	/** Caller's network address. Only for abuse caps: never store, log or audit it raw. */
+	clientKey?: string | undefined;
 }
 
 export type QueryHandler<C extends QueryContract> = (input: ParsedInputOf<C>, ctx: QueryCtx) => Promise<ResultOf<C>>;
@@ -120,12 +122,12 @@ export async function executePublicQuery<C extends QueryContract>(contract: C, h
 	return handler(parseInput(contract.input, raw) as ParsedInputOf<C>, { db: ctx.db, now: ctx.now ?? new Date() });
 }
 
-export async function executePublicCommand<C extends CommandContract>(contract: C, handler: PublicCommandHandler<C>, raw: unknown, ctx: { db: DB; now?: Date }): Promise<ResultOf<C>> {
+export async function executePublicCommand<C extends CommandContract>(contract: C, handler: PublicCommandHandler<C>, raw: unknown, ctx: { db: DB; now?: Date; clientKey?: string | undefined }): Promise<ResultOf<C>> {
 	assertPublic(contract);
 	const input = parseInput(contract.input, raw) as ParsedInputOf<C>;
 	const now = ctx.now ?? new Date();
 	return ctx.db.transaction(async (tx) => {
-		const result = await handler(input, { db: tx, now });
+		const result = await handler(input, { db: tx, now, clientKey: ctx.clientKey });
 		await recordAudit(tx, { command: contract.name, actor: null, input, result, now });
 		return result;
 	});

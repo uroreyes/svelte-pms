@@ -40,6 +40,7 @@ export const getSetup: QueryHandler<typeof GetSetup> = async (_input, { db, acto
 			extraBedPolicy: p.extraBedPolicy,
 			petPolicy: p.petPolicy,
 			bookingTerms: p.bookingTerms,
+			holdMinutes: p.holdMinutes,
 			photos: gallery(null)
 		},
 		roomTypes: types.map((t) => ({

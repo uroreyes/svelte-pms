@@ -11,9 +11,10 @@
 	let {
 		slug,
 		roomTypeId,
+		holdId,
 		checkIn = $bindable(),
 		checkOut = $bindable()
-	}: { slug: string; roomTypeId?: string; checkIn: string | null; checkOut: string | null } = $props();
+	}: { slug: string; roomTypeId?: string; holdId?: string; checkIn: string | null; checkOut: string | null } = $props();
 
 	/** Server's business date and currency; null until the first response. */
 	let info = $state<{ today: string; currency: string } | null>(null);
@@ -31,7 +32,7 @@
 
 	async function load() {
 		error = null;
-		const r = await ask(GetBookingCalendar, { property: slug, roomTypeId, from: month ? `${month}-01` : undefined });
+		const r = await ask(GetBookingCalendar, { property: slug, roomTypeId, holdId, from: month ? `${month}-01` : undefined });
 		if (!r.ok) {
 			error = r.error;
 			return;

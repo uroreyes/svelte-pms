@@ -4,15 +4,15 @@
  */
 import { randomInt } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { evaluateStay } from '$lib/shared/domain/availability';
+import { evaluateStay, remainingOf } from '$lib/shared/domain/availability';
 import { evaluatePlan, priceNights } from '$lib/shared/domain/pricing';
-import { nightsOf, type IsoDate } from '$lib/shared/domain/dates';
+import { addDays, diffDays, nightsOf, type IsoDate } from '$lib/shared/domain/dates';
 import type { ReservationSource } from '$lib/shared/domain/enums';
 import { quoteStay } from '$lib/shared/domain/money';
 import type { Executor, Tx } from '../db/client';
 import { guest, reservation, reservationNight, roomInventoryDaily, roomType, roomUnit } from '../db/schema';
 import { conflict, invalid, notFound } from '../cqrs/errors';
-import { consumeInventory, lockInventory, releaseInventory, toDayInventory, type InventoryRow } from './inventory';
+import { consumeInventory, heldByDate, lockInventory, releaseInventory, toDayInventory, type InventoryRow } from './inventory';
 import { enqueueAri } from './outbox';
 import { loadPlanDays, NO_DAYS, resolvePlan } from './rate-plans';
 import { loadTaxRules } from './taxes';
@@ -48,6 +48,8 @@ export interface NewReservation {
 	/** Multi-room bookings: reuse one guest and attach to the booking. */
 	guestId?: string | undefined;
 	bookingId?: string | undefined;
+	/** The caller's own room hold; its rooms are not counted against this reservation. */
+	holdId?: string | undefined;
 }
 
 export interface CreatedReservation {
@@ -74,10 +76,11 @@ export async function uniqueConfirmationCode(db: Executor): Promise<string> {
 }
 
 export function validateStay(checkIn: IsoDate, checkOut: IsoDate): IsoDate[] {
-	const nights = nightsOf(checkIn, checkOut);
-	if (nights.length === 0) throw invalid('Check-out must be after check-in');
-	if (nights.length > MAX_STAY_NIGHTS) throw invalid(`Stays are limited to ${MAX_STAY_NIGHTS} nights`);
-	return nights;
+	// Count before building the list: a year-9999 check-out would otherwise stall the server.
+	const count = diffDays(checkIn, checkOut);
+	if (count < 1) throw invalid('Check-out must be after check-in');
+	if (count > MAX_STAY_NIGHTS) throw invalid(`Stays are limited to ${MAX_STAY_NIGHTS} nights`);
+	return nightsOf(checkIn, checkOut);
 }
 
 export async function createReservation(tx: Tx, input: NewReservation): Promise<CreatedReservation> {
@@ -105,7 +108,9 @@ export async function createReservation(tx: Tx, input: NewReservation): Promise<
 	const plan = await resolvePlan(tx, prop.id, type.id, input.ratePlanId);
 	const planDays = (await loadPlanDays(tx, [plan.id], input.checkIn, input.checkOut)).get(plan.id ?? '') ?? NO_DAYS;
 	const rows = await lockInventory(tx, type.id, nights);
-	const days = rows.map((r) => toDayInventory(r, type.baseRateCents));
+	// OTA sales ('flag') already happened: guest holds don't make them overbooked.
+	const held = input.overbookPolicy === 'reject' ? await heldByDate(tx, [type.id], input.checkIn, input.checkOut, input.holdId) : undefined;
+	const days = rows.map((r) => ({ ...toDayInventory(r, type.baseRateCents), heldCount: held?.get(`${type.id}|${r.date}`) ?? 0 }));
 	const verdict = evaluateStay(days, nights);
 	if (!verdict.bookable && input.overbookPolicy === 'reject') {
 		throw conflict(verdict.message, { reason: verdict.reason, date: verdict.date });
@@ -201,7 +206,7 @@ export interface StayInventory {
 /**
  * Moves a reservation's inventory consumption from one (room type, nights) set to another.
  * Nights kept on the same room type are untouched; removed nights are released; added nights
- * must be open and have a free unit. Room types are locked in id order → no deadlocks.
+ * must be open and have a free unit that no guest is holding. Room types are locked in id order → no deadlocks.
  * Returns the current sell rate for every night of the target stay.
  */
 export async function moveInventory(
@@ -244,12 +249,13 @@ export async function moveInventory(
 			throw conflict(`Minimum stay of ${arrival.minLos} nights for arrival on ${arrival.date}`, { reason: 'MIN_LOS' });
 		}
 	}
+	const held = added.length > 0 ? await heldByDate(tx, [target.id], added[0]!, addDays(added.at(-1)!, 1)) : undefined;
 	const consume: InventoryRow[] = [];
 	for (const date of added) {
 		const row = byDate.get(date)!;
 		// Same-type releases are disjoint from added nights, so the locked counts are current.
 		if (row.isClosed) throw conflict(`Closed for sale on ${date}`, { reason: 'CLOSED', date });
-		if (row.availableCount - row.soldCount <= 0) throw conflict(`${target.name} is sold out on ${date}`, { reason: 'SOLD_OUT', date });
+		if (remainingOf({ ...row, heldCount: held?.get(`${target.id}|${date}`) ?? 0 }) <= 0) throw conflict(`${target.name} is sold out on ${date}`, { reason: 'SOLD_OUT', date });
 		consume.push(row);
 	}
 	await consumeInventory(tx, consume);

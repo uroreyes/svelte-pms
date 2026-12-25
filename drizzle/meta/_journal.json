@@ -71,6 +71,13 @@
       "when": 1798200085442,
       "tag": "0009_hotel_content",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798228310532,
+      "tag": "0010_booking_holds",
+      "breakpoints": true
     }
   ]
 }

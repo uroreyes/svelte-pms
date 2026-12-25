@@ -7,6 +7,8 @@ export interface InventoryCell {
 	availableCount: number;
 	soldCount: number;
 	remaining: number;
+	/** Rooms in active guest holds (online booking). */
+	heldCount: number;
 	rateCents: number;
 	isOverride: boolean;
 	minLos: number | null;

@@ -14,6 +14,8 @@ export interface CartEntry {
 }
 
 export interface Draft {
+	/** Client-generated booking session id; keys the room hold and the booking. '' until the first hold. */
+	holdId: string;
 	checkIn: string | null;
 	checkOut: string | null;
 	/** Party per room. */
@@ -51,6 +53,7 @@ const billing = z.object({ name: text, company: text, address: text, taxId: text
 
 /** Every field falls back on its own, so one bad value never loses the rest of the draft. */
 const draftSchema = z.object({
+	holdId: z.uuid().catch(''),
 	checkIn: date,
 	checkOut: date,
 	adults: z.number().int().min(1).max(20).catch(2),
@@ -65,6 +68,21 @@ const draftSchema = z.object({
 
 export function emptyDraft(): Draft {
 	return draftSchema.parse({});
+}
+
+/** RFC 4122 v4. Not randomUUID(): it is absent on plain-http LAN origins. */
+export function newHoldId(): string {
+	const b = crypto.getRandomValues(new Uint8Array(16));
+	b[6] = ((b[6] ?? 0) & 0x0f) | 0x40;
+	b[8] = ((b[8] ?? 0) & 0x3f) | 0x80;
+	const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+	return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** 600 → '10:00', 61 → '1:01', 0 or less → '0:00'. */
+export function formatCountdown(seconds: number): string {
+	const s = Math.max(0, Math.floor(seconds));
+	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 export function parseDraft(raw: string | null): Draft {

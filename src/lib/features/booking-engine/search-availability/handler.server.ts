@@ -19,7 +19,7 @@ export const searchAvailability: PublicQueryHandler<typeof SearchAvailability> =
 	if (input.checkIn < businessDate(p, now)) throw invalid('Check-in cannot be in the past');
 	const nights = validateStay(input.checkIn, input.checkOut);
 	const types = await db.select().from(roomType).where(eq(roomType.propertyId, p.id)).orderBy(asc(roomType.baseRateCents));
-	const [inventory, plans, taxRules] = await Promise.all([readInventory(db, p.id, input.checkIn, input.checkOut), plansForTypes(db, p.id, types), loadTaxRules(db, p)]);
+	const [inventory, plans, taxRules] = await Promise.all([readInventory(db, p.id, input.checkIn, input.checkOut, undefined, { excludeHoldId: input.holdId }), plansForTypes(db, p.id, types), loadTaxRules(db, p)]);
 	const planDays = await loadPlanDays(db, [...plans.values()].flat().map((x) => x.id), input.checkIn, input.checkOut);
 	const party = { adults: input.adults, children: input.children };
 	const guests = input.adults + input.children;

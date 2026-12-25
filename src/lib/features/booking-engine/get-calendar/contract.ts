@@ -28,6 +28,8 @@ export const GetBookingCalendar = query<CalendarView>()({
 		property: z.string().regex(/^[a-z0-9-]{1,60}$/),
 		from: isoDate.optional(),
 		/** Limits the calendar to one room type. */
-		roomTypeId: id.optional()
+		roomTypeId: id.optional(),
+		/** The guest's own hold: their rooms do not close days for them. */
+		holdId: id.optional()
 	})
 });

@@ -24,6 +24,8 @@ export const UpdatePropertySettings = command<{ propertyId: string }>()({
 		childPolicy: z.string().trim().max(1000).optional(),
 		extraBedPolicy: z.string().trim().max(1000).optional(),
 		petPolicy: z.string().trim().max(1000).optional(),
-		bookingTerms: z.string().trim().max(4000).optional()
+		bookingTerms: z.string().trim().max(4000).optional(),
+		/** Omitted = keep. Minutes a guest's rooms stay held on the booking page. */
+		holdMinutes: z.number().int().min(1).max(60).optional()
 	})
 });

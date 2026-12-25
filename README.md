@@ -177,6 +177,8 @@ Configuration comes from the environment or `.env` in the app folder (`ENV_FILE=
 | `bash scripts/ops/seed-demo.sh --property <slug> [--operator <email>] [--count <1-50>]` | Adds demo bookings to an **existing** property: one stay per room in service (default 10); the first four arrive today and are checked in with folio charges. Goes through the real handlers and is audited under the operator (default: the property's first active Super admin). Refused if the property already has reservations | `DATABASE_URL`, `PII_ENCRYPTION_KEY` |
 | `bash scripts/ops/reset-operational-data.sh …` | The go-live reset below, plus a preflight dry run, a `pg_dump` backup and optional app stop/start hooks | `DATABASE_URL`, `pg_dump` 17+ |
 
+Online booking holds a guest's rooms while they check out (Setup → Property → Room hold time, 1–60 minutes, default 10). Confirm is safe to retry: the same hold cannot book twice.
+
 Hotel page photos are managed in Setup: JPEG, PNG or WebP (resized in the browser to 360 KB), 12 per gallery, public on the booking page.
 
 Production first install: `migrate.sh` → `bootstrap.sh`. Typical staging cycle: `migrate.sh` → `seed.sh` → test → `reset-operational-data.sh … --confirm <slug>` → `seed-demo.sh --property <slug>` → test again → reset before go-live.

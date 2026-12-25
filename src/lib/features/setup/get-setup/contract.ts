@@ -22,6 +22,7 @@ export interface SetupView {
 		extraBedPolicy: string;
 		petPolicy: string;
 		bookingTerms: string;
+		holdMinutes: number;
 		/** Hotel gallery, in display order. */
 		photos: PhotoRef[];
 	};

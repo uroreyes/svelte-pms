@@ -209,3 +209,15 @@ CONSEQUENCE: Easier: same code runs at root or under any prefix; a guard test (p
 - Receipt "PDF" = print-optimised page (browser *Save as PDF*).
 - Early check-out does not release unused future nights.
 - In-memory rate limiter is per-process; use Redis when horizontally scaling.
+
+```text
+DECISION: Temporary room holds and idempotent online booking
+STATUS: accepted (2026-12-26)
+CONTEXT: Guests need the room kept while they check out, and a retried confirm must not book twice.
+OPTIONS:
+  A. Hold rows with expires_at, subtracted from availability; browser-made holdId keys hold and booking — no scheduler, covers public booking only
+  B. Increment sold_count at hold time + sweeper job — needs a scheduler (PR-05 open)
+  C. Generic Idempotency-Key in the CQRS executors — covers staff money commands, more work
+RECOMMENDATION: A — correct without a job; C remains a follow-up for staff actions.
+CONSEQUENCE: Front desk can see "sold out" while a guest holds the last room. Anonymous holds are capped per address, which address rotation bypasses until CAPTCHA (PR-14).
+```

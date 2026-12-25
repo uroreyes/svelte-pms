@@ -94,8 +94,10 @@ async function resolveReservation(db: Executor, input: Bag, result: Bag): Promis
 	return { reservationId: null, propertyId: null };
 }
 
-/** Housekeeping commands that ran but changed nothing are not worth an audit row. */
+/** Commands not worth an audit row: housekeeping that changed nothing, booking replays, and anonymous transient holds (they would flood the append-only table). */
 function isNoop(command: string, result: Bag): boolean {
+	if (command === 'bookingEngine.hold') return true;
+	if (command === 'bookingEngine.book') return result.replayed === true;
 	return command === 'channels.processOutbox' && [result.sent, result.failed, result.dryRun].every((n) => n === 0);
 }
 

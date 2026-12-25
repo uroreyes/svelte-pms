@@ -305,6 +305,8 @@ cancellation, pre-arrival, receipt. Store the send status per reservation.
 ### PR-14 · Booking engine abuse protection
 **Status:** ☐ Open · **Sev:** P1 · **Effort:** S
 
+> 2026-12-26: room holds add per-address limits (10 held rooms, 30 hold requests/min). CAPTCHA still open.
+
 **Problem.** At 5 bookings per minute per IP and with no captcha, a script can block real inventory with fake bookings.
 
 **Evidence.** `src/routes/api/public/bookings/+server.ts:5`.

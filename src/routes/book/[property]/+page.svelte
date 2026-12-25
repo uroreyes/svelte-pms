@@ -2,16 +2,19 @@
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { ask } from '$lib/shared/cqrs/client';
-	import type { ApiError } from '$lib/shared/cqrs/contract';
+	import type { ApiError, ApiResult } from '$lib/shared/cqrs/contract';
 	import { addDays, formatDate } from '$lib/shared/domain/dates';
 	import { formatMoney } from '$lib/shared/domain/money';
 	import { appPath } from '$lib/shared/paths';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import BookingCalendar from '$lib/features/booking-engine/get-calendar/BookingCalendar.svelte';
 	import { SearchAvailability, type AvailabilityOffer, type AvailabilityView } from '$lib/features/booking-engine/search-availability/contract';
+	import type { HeldRooms } from '$lib/features/booking-engine/hold-rooms/contract';
+	import { holdCart } from '$lib/features/booking-engine/hold-rooms/hold-cart';
 	import GuestPicker from '$lib/features/booking-engine/ui/GuestPicker.svelte';
+	import HoldTimer from '$lib/features/booking-engine/ui/HoldTimer.svelte';
 	import PhotoGallery from '$lib/features/booking-engine/ui/PhotoGallery.svelte';
-	import { cartTotal, fromNightCents, loadDraft, resolveCart, saveDraft, stepPath } from '$lib/features/booking-engine/wizard';
+	import { cartTotal, clearDraft, fromNightCents, loadDraft, newHoldId, resolveCart, saveDraft, stepPath, type CartEntry } from '$lib/features/booking-engine/wizard';
 
 	let { data } = $props();
 	const hotel = $derived(data.hotel);
@@ -23,15 +26,25 @@
 	if (!draft.checkIn || !draft.checkOut || draft.checkIn < data.hotel.today || draft.checkOut <= draft.checkIn) {
 		draft.checkIn = data.hotel.today;
 		draft.checkOut = addDays(data.hotel.today, 1);
+		// Never hold dates the guest did not pick.
+		draft.rooms = [];
 	}
-	$effect(() => saveDraft(data.slug, draft));
+	/** This session already booked: its draft stays cleared. */
+	let booked = $state(false);
+	$effect(() => {
+		if (!booked) saveDraft(data.slug, draft);
+	});
 
 	let view = $state<AvailabilityView | null>(null);
 	/** Cart: one offer per room, mirrored into `draft.rooms`. */
 	let cart = $state<AvailabilityOffer[]>([]);
 	let notice = $state('');
 	let error = $state<ApiError | null>(null);
-	let searching = $state(true);
+	/** A search or hold is running: one at a time. */
+	let busy = $state(true);
+	/** When the room hold ends, on this browser's clock; null = nothing held. */
+	let deadline = $state<number | null>(null);
+	let left = false;
 	/** The rate being booked in the modal, and the stay picked there. */
 	let picking = $state<AvailabilityOffer | null>(null);
 	let pickIn = $state<string | null>(null);
@@ -39,9 +52,10 @@
 	let adults = $state(2);
 	let children = $state(0);
 	let rooms = $state(1);
-	let adding = $state(false);
 	let pickProblem = $state('');
 	let pickError = $state<ApiError | null>(null);
+	/** Bumped to remount the calendar, so it refetches. */
+	let calendarVersion = $state(0);
 	let dialog = $state<HTMLDialogElement>();
 	let roomsSection = $state<HTMLElement>();
 	let bottomBarHeight = $state(0);
@@ -60,35 +74,104 @@
 		].filter(([, text]) => text)
 	);
 
-	onMount(() => void search());
+	onMount(() => {
+		void resync();
+		return () => (left = true);
+	});
 
 	function setCart(offers: AvailabilityOffer[]) {
 		cart = offers;
 		draft.rooms = offers.map((o) => ({ roomTypeId: o.roomTypeId, ratePlanId: o.ratePlanId }));
 	}
 
+	const otherDates = (message: string) => `${message.replace(/\.$/, '')}. Choose other dates or another room.`;
 	const droppedNotice = (n: number) => (n > 0 ? `${n} room(s) are not available for these dates and were removed.` : '');
 
-	/** Prices for the current stay (tonight until the guest picks dates). */
-	async function search() {
-		const { checkIn, checkOut, adults, children } = draft;
-		if (!checkIn || !checkOut) return;
-		const r = await ask(SearchAvailability, { property: data.slug, checkIn, checkOut, adults, children });
-		searching = false;
-		if (r.ok) {
-			const { kept, dropped } = resolveCart(draft.rooms, r.data.offers);
-			notice = droppedNotice(dropped) || draft.notice;
-			draft.notice = '';
-			setCart(kept);
-			view = r.data;
-		} else {
+	/** Prices for the current stay (tonight until the guest picks dates). Returns the rooms dropped, null on failure. */
+	async function search(): Promise<number | null> {
+		const { checkIn, checkOut, adults, children, holdId } = draft;
+		if (!checkIn || !checkOut) return null;
+		const r = await ask(SearchAvailability, { property: data.slug, checkIn, checkOut, adults, children, holdId: holdId || undefined });
+		if (left) return null;
+		if (!r.ok) {
 			error = r.error;
+			return null;
 		}
-		// Messages sit above the rooms, which may be off screen.
-		if (notice || error) {
-			await tick();
-			roomsSection?.scrollIntoView();
+		const { kept, dropped } = resolveCart(draft.rooms, r.data.offers);
+		setCart(kept);
+		view = r.data;
+		return dropped;
+	}
+
+	/** Hold exactly these rooms. Null when there is nothing left to do here: page left, or session already booked. */
+	async function hold(entries: CartEntry[], checkIn = draft.checkIn!, checkOut = draft.checkOut!): Promise<ApiResult<HeldRooms> | null> {
+		draft.holdId ||= newHoldId();
+		const r = await holdCart(data.slug, draft.holdId, checkIn, checkOut, entries);
+		if (left) return null;
+		if (!r.ok) return r;
+		if (r.data.bookedCode) {
+			booked = true;
+			clearDraft(data.slug);
+			await goto(appPath(`/book/${data.slug}/confirmation?code=${encodeURIComponent(r.data.bookedCode)}&booked=1`), { replaceState: true });
+			return null;
 		}
+		deadline = r.data.expiresInSeconds === null ? null : Date.now() + r.data.expiresInSeconds * 1000;
+		notice = r.data.renewed ? 'Your session had expired. Your rooms are held again.' : '';
+		return r;
+	}
+
+	/** Refresh prices, then hold what is still available. A second round covers a room taken in between. */
+	async function resync() {
+		busy = true;
+		error = null;
+		notice = '';
+		let dropped = 0;
+		let held = false;
+		let problem = '';
+		for (let round = 0; round < 2 && !held; round++) {
+			const lost = await search();
+			if (left) return;
+			if (lost === null) break;
+			dropped += lost;
+			if (!draft.holdId) break;
+			const r = await hold(draft.rooms);
+			if (!r) return;
+			held = r.ok;
+			if (r.ok) break;
+			if (r.error.code !== 'CONFLICT') {
+				error = r.error;
+				break;
+			}
+			problem = r.error.message;
+		}
+		// Closes the expiry dialog so the message can be read; checkout holds the cart again.
+		if (!held) deadline = null;
+		if (dropped) notice = `${droppedNotice(dropped)} Choose other dates or another room with Book now.`;
+		else if (draft.notice) notice = draft.notice;
+		else if (!held && problem) notice = otherDates(problem);
+		draft.notice = '';
+		busy = false;
+		await showMessages();
+	}
+
+	/** Messages sit above the rooms, which may be off screen. */
+	async function showMessages() {
+		if (!notice && !error) return;
+		await tick();
+		roomsSection?.scrollIntoView();
+	}
+
+	async function removeRoom(index: number) {
+		setCart(cart.filter((_, i) => i !== index));
+		if (!draft.holdId) return;
+		busy = true;
+		error = null;
+		const r = await hold(draft.rooms);
+		if (!r) return;
+		if (!r.ok && r.error.code === 'CONFLICT') return resync();
+		if (!r.ok) error = r.error;
+		busy = false;
+		await showMessages();
 	}
 
 	async function openPicker(offer: AvailabilityOffer) {
@@ -106,31 +189,51 @@
 	async function addRoom(e: SubmitEvent) {
 		e.preventDefault();
 		const wanted = picking;
-		const [checkIn, checkOut] = [pickIn, pickOut];
-		if (!wanted || !checkIn || !checkOut || adding) return;
-		adding = true;
+		// Fixed now: the pickers stay usable while waiting.
+		const [checkIn, checkOut, count] = [pickIn, pickOut, rooms];
+		const party = { adults, children };
+		if (!wanted || !checkIn || !checkOut || busy) return;
+		busy = true;
 		pickProblem = '';
 		pickError = null;
-		const r = await ask(SearchAvailability, { property: data.slug, checkIn, checkOut, adults, children });
-		adding = false;
-		if (picking !== wanted) return; // closed while waiting
-		if (!r.ok) {
-			pickError = r.error;
-			return;
+		try {
+			const r = await ask(SearchAvailability, { property: data.slug, checkIn, checkOut, ...party, holdId: draft.holdId || undefined });
+			if (left || picking !== wanted) return; // closed while waiting
+			if (!r.ok) {
+				pickError = r.error;
+				return;
+			}
+			const offer = r.data.offers.find((o) => o.key === wanted.key);
+			const { kept, dropped } = resolveCart(draft.rooms, r.data.offers);
+			const free = offer?.bookable ? Math.min(offer.maxRooms - kept.filter((k) => k.roomTypeId === offer.roomTypeId).length, 5 - kept.length) : 0;
+			if (!offer || free < count) {
+				pickProblem = offer?.message ?? (free > 0 ? `Only ${free} more of this room can be added for these dates.` : 'No more of this room is available for these dates.');
+				return;
+			}
+			const next = [...kept, ...Array.from({ length: count }, () => offer)];
+			const h = await hold(next, checkIn, checkOut);
+			if (!h) return;
+			// Closed while holding: put the hold back to the cart as it was.
+			if (picking !== wanted) return await resync();
+			if (!h.ok) {
+				if (h.error.code === 'CONFLICT') {
+					pickProblem = otherDates(h.error.message);
+					[pickIn, pickOut] = [null, null];
+					calendarVersion++;
+				} else {
+					pickError = h.error;
+				}
+				return;
+			}
+			Object.assign(draft, { checkIn, checkOut, ...party });
+			view = r.data;
+			error = null;
+			if (dropped) notice = droppedNotice(dropped);
+			setCart(next);
+			dialog?.close();
+		} finally {
+			busy = false;
 		}
-		const offer = r.data.offers.find((o) => o.key === wanted.key);
-		const { kept, dropped } = resolveCart(draft.rooms, r.data.offers);
-		const left = offer?.bookable ? Math.min(offer.maxRooms - kept.filter((k) => k.roomTypeId === offer.roomTypeId).length, 5 - kept.length) : 0;
-		if (!offer || left < rooms) {
-			pickProblem = offer?.message ?? (left > 0 ? `Only ${left} more of this room can be added for these dates.` : 'No more of this room is available for these dates.');
-			return;
-		}
-		Object.assign(draft, { checkIn, checkOut, adults, children });
-		view = r.data;
-		error = null;
-		notice = droppedNotice(dropped);
-		setCart([...kept, ...Array.from({ length: rooms }, () => offer)]);
-		dialog?.close();
 	}
 
 	async function toCheckout() {
@@ -166,7 +269,7 @@
 			<h2 id="rooms-title" class="text-3xl">Rooms</h2>
 			{#if view}<p class="text-sm text-slate-600">Prices for {formatDate(view.checkIn)} → {formatDate(view.checkOut)} · {view.nights} night{view.nights > 1 ? 's' : ''}, including taxes. Choose your dates with Book now.</p>{/if}
 			<ErrorNote {error} />
-			{#if searching}<p role="status" class="text-sm text-slate-500">Checking availability…</p>{/if}
+			{#if busy && !view}<p role="status" class="text-sm text-slate-500">Checking availability…</p>{/if}
 			{#if notice}<p role="status" class="border-l-2 border-amber-500 bg-amber-50 px-3 py-2 text-sm text-amber-900">{notice}</p>{/if}
 			{#if view && view.offers.every((o) => !o.bookable)}
 				<p role="status" class="text-sm text-rose-700">No room can be booked for these dates. Choose other dates with Book now.</p>
@@ -204,7 +307,7 @@
 										</div>
 										<div class="ml-auto flex items-center gap-4">
 											<div class="text-xl font-semibold tabular-nums">{money(o.quote.totalCents)}</div>
-											<button type="button" class="btn-primary" aria-label="Book now: {o.name}, {o.plan.name}" disabled={searching || cart.length >= 5} onclick={() => openPicker(o)}>Book now</button>
+											<button type="button" class="btn-primary" aria-label="Book now: {o.name}, {o.plan.name}" disabled={cart.length >= 5} onclick={() => openPicker(o)}>Book now</button>
 										</div>
 									</li>
 								{/each}
@@ -254,11 +357,13 @@
 				<button type="button" class="btn-secondary h-8 w-8 shrink-0 justify-center p-0" aria-label="Close" onclick={() => dialog?.close()}>✕</button>
 			</div>
 			<GuestPicker bind:rooms bind:adults bind:children maxRooms={5 - cart.length} />
-			<BookingCalendar slug={data.slug} roomTypeId={picking.roomTypeId} bind:checkIn={pickIn} bind:checkOut={pickOut} />
+			{#key calendarVersion}
+				<BookingCalendar slug={data.slug} roomTypeId={picking.roomTypeId} holdId={draft.holdId || undefined} bind:checkIn={pickIn} bind:checkOut={pickOut} />
+			{/key}
 			{#if cart.length}<p class="text-xs text-slate-500">All rooms in one booking share these dates and guest numbers.</p>{/if}
 			<ErrorNote error={pickError} />
 			{#if pickProblem}<p role="alert" class="text-sm text-rose-700">{pickProblem}</p>{/if}
-			<button class="btn-primary w-full" disabled={!pickIn || !pickOut || adding}>Add {rooms > 1 ? `${rooms} rooms` : 'room'}</button>
+			<button class="btn-primary w-full" disabled={!pickIn || !pickOut || busy}>Add {rooms > 1 ? `${rooms} rooms` : 'room'}</button>
 		</form>
 	</dialog>
 {/if}
@@ -271,16 +376,17 @@
 				{#each cart as o, i (i)}
 					<li class="flex items-center justify-between gap-3 sm:justify-start">
 						<span class="min-w-0 truncate">{o.name} · {o.plan.name}</span>
-						<button type="button" class="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:text-rose-700" title="Remove" aria-label="Remove room {i + 1}: {o.name}, {o.plan.name}" onclick={() => setCart(cart.filter((_, j) => j !== i))}><svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6m0-6-6 6" /></svg></button>
+						<button type="button" class="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 enabled:hover:text-rose-700 disabled:cursor-not-allowed disabled:text-slate-300" title="Remove" aria-label="Remove room {i + 1}: {o.name}, {o.plan.name}" disabled={busy} onclick={() => removeRoom(i)}><svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6m0-6-6 6" /></svg></button>
 					</li>
 				{/each}
 			</ul>
-			<div class="ml-auto flex items-center gap-4">
+			<div class="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+				<HoldTimer {deadline} onrefresh={() => (busy ? undefined : resync())} />
 				<p class="text-right" aria-live="polite">
 					<span class="block text-xs text-slate-600">{cart.length} room{cart.length > 1 ? 's' : ''}, incl. taxes</span>
 					<span class="text-lg font-semibold">{money(cartTotal(cart))}</span>
 				</p>
-				<button type="button" class="btn-primary" disabled={searching} onclick={toCheckout}>Continue</button>
+				<button type="button" class="btn-primary" disabled={busy} onclick={toCheckout}>Continue</button>
 			</div>
 		</div>
 	</section>

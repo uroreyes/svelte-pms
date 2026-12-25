@@ -82,9 +82,14 @@ export const property = pgTable(
 		extraBedPolicy: text('extra_bed_policy').notNull().default(''),
 		petPolicy: text('pet_policy').notNull().default(''),
 		bookingTerms: text('booking_terms').notNull().default(''),
+		/** Online booking room hold duration in minutes (Setup → Property). */
+		holdMinutes: integer('hold_minutes').notNull().default(10),
 		createdAt: createdAt()
 	},
-	(t) => [check('property_tax_rate_range', sql`${t.taxRateBp} BETWEEN 0 AND 10000`)]
+	(t) => [
+		check('property_tax_rate_range', sql`${t.taxRateBp} BETWEEN 0 AND 10000`),
+		check('property_hold_minutes_ck', sql`${t.holdMinutes} BETWEEN 1 AND 60`)
+	]
 );
 
 export const staffUser = pgTable(
@@ -228,6 +233,47 @@ export const roomInventoryDaily = pgTable(
 		nonNegative('rid_sold_nn', t.soldCount),
 		check('rid_rate_nn', sql`${t.rateOverrideCents} IS NULL OR ${t.rateOverrideCents} >= 0`),
 		check('rid_min_los_ck', sql`${t.minLos} IS NULL OR ${t.minLos} >= 1`)
+	]
+);
+
+/** Temporary room hold for an online booking session. Id is the client-supplied holdId (no default). */
+export const bookingHold = pgTable(
+	'booking_hold',
+	{
+		id: uuid('id').primaryKey(),
+		propertyId: uuid('property_id')
+			.notNull()
+			.references(() => property.id),
+		checkIn: day('check_in').notNull(),
+		checkOut: day('check_out').notNull(),
+		/** DB clock (now()) based expiry; never sent to the browser. */
+		expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+		clientHash: text('client_hash').notNull().default(''),
+		requestHash: text('request_hash'),
+		result: jsonb('result'),
+		createdAt: createdAt()
+	},
+	(t) => [
+		index('booking_hold_property_expires_idx').on(t.propertyId, t.expiresAt),
+		check('booking_hold_dates_ck', sql`${t.checkOut} > ${t.checkIn}`)
+	]
+);
+
+export const bookingHoldRoom = pgTable(
+	'booking_hold_room',
+	{
+		holdId: uuid('hold_id')
+			.notNull()
+			.references(() => bookingHold.id, { onDelete: 'cascade' }),
+		roomTypeId: uuid('room_type_id')
+			.notNull()
+			.references(() => roomType.id),
+		quantity: integer('quantity').notNull()
+	},
+	(t) => [
+		primaryKey({ columns: [t.holdId, t.roomTypeId] }),
+		index('booking_hold_room_type_idx').on(t.roomTypeId),
+		check('booking_hold_room_quantity_ck', sql`${t.quantity} > 0`)
 	]
 );
 

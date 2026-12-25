@@ -9,8 +9,10 @@
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import { CreateBooking } from '$lib/features/booking-engine/create-booking/contract';
 	import { SearchAvailability, type AvailabilityOffer, type AvailabilityView } from '$lib/features/booking-engine/search-availability/contract';
+	import { holdCart } from '$lib/features/booking-engine/hold-rooms/hold-cart';
+	import HoldTimer from '$lib/features/booking-engine/ui/HoldTimer.svelte';
 	import StaySummary from '$lib/features/booking-engine/ui/StaySummary.svelte';
-	import { cartDeposit, cartTotal, clearDraft, isSoldOut, loadDraft, resolveCart, saveDone, saveDraft, stepPath } from '$lib/features/booking-engine/wizard';
+	import { cartDeposit, cartTotal, clearDraft, isSoldOut, loadDraft, newHoldId, resolveCart, saveDone, saveDraft, stepPath } from '$lib/features/booking-engine/wizard';
 
 	let { data } = $props();
 	const hotel = $derived(data.hotel.property);
@@ -21,6 +23,10 @@
 	let error = $state<ApiError | null>(null);
 	let pending = $state(true);
 	let booked = $state(false);
+	/** When the room hold ends, on this browser's clock. */
+	let deadline = $state<number | null>(null);
+	/** The hold had run out and was taken again (e.g. page reloaded after expiry). */
+	let renewed = $state(false);
 	/** Browser check only: not stored and not sent. */
 	let agreed = $state(false);
 	let left = false;
@@ -39,7 +45,7 @@
 	});
 
 	onMount(() => {
-		void search().then(() => (pending = false));
+		void load();
 		return () => (left = true);
 	});
 
@@ -49,10 +55,45 @@
 		return goto(appPath(stepPath(data.slug, 'hotel')), { replaceState: true });
 	}
 
-	async function search() {
+	/** This session was booked before, e.g. the first response got lost. */
+	function alreadyBooked(code: string) {
+		booked = true;
+		clearDraft(data.slug);
+		return goto(appPath(`/book/${data.slug}/confirmation?code=${encodeURIComponent(code)}&booked=1`), { replaceState: true });
+	}
+
+	/** Hold the rooms, then price them. Also runs on Retry and on Refresh after the hold expired. */
+	async function load() {
+		const { checkIn, checkOut } = draft;
+		if (!checkIn || !checkOut) return; // the load guard already requires both
+		pending = true;
+		error = null;
+		deadline = null;
+		draft.holdId ||= newHoldId();
+		const hold = await holdCart(data.slug, draft.holdId, checkIn, checkOut, draft.rooms);
+		if (left) return;
+		if (hold.ok) {
+			if (hold.data.bookedCode) {
+				await alreadyBooked(hold.data.bookedCode);
+				return;
+			}
+			renewed = hold.data.renewed;
+			if (hold.data.expiresInSeconds !== null) deadline = Date.now() + hold.data.expiresInSeconds * 1000;
+			await search();
+		} else if (hold.error.code === 'CONFLICT') {
+			await search(hold.error.message);
+		} else {
+			error = hold.error;
+		}
+		if (error) view = null; // shows Retry; the draft keeps the typed fields
+		pending = false;
+	}
+
+	/** `soldOut`: why the rooms could not be held; the guest then goes back to the hotel page. */
+	async function search(soldOut?: string) {
 		const { checkIn, checkOut, adults, children } = draft;
 		if (!checkIn || !checkOut) return; // the load guard already requires both
-		const r = await ask(SearchAvailability, { property: data.slug, checkIn, checkOut, adults, children });
+		const r = await ask(SearchAvailability, { property: data.slug, checkIn, checkOut, adults, children, holdId: draft.holdId || undefined });
 		if (left) return;
 		if (!r.ok) {
 			error = r.error;
@@ -61,7 +102,15 @@
 		const cart = resolveCart(draft.rooms, r.data.offers);
 		if (cart.dropped > 0) {
 			draft.rooms = cart.kept.map((o) => ({ roomTypeId: o.roomTypeId, ratePlanId: o.ratePlanId }));
-			await backToHotel(`${cart.dropped} room(s) are no longer available for these dates and were removed.`);
+			if (soldOut) {
+				await holdCart(data.slug, draft.holdId, checkIn, checkOut, draft.rooms);
+				if (left) return;
+			}
+			await backToHotel(`${cart.dropped} room(s) are no longer available for these dates and were removed. Choose other dates or another room with Book now.`);
+			return;
+		}
+		if (soldOut) {
+			await backToHotel(soldOut);
 			return;
 		}
 		if (!r.data.property.bankTransferDetails) draft.paymentChoice = 'PAY_AT_HOTEL';
@@ -86,9 +135,9 @@
 		error = null;
 		const { guest, billing, notes, paymentChoice } = draft;
 		const { checkIn, checkOut, nights, party, property } = view;
-		// shortcut: no idempotency key, a lost response then retry can double-book; add a client request id with real payment (PR-12).
 		const r = await send(CreateBooking, {
 			property: data.slug,
+			holdId: draft.holdId || undefined,
 			checkIn,
 			checkOut,
 			rooms: kept.map((o) => ({ roomTypeId: o.roomTypeId, ratePlanId: o.ratePlanId, adults: party.adults, children: party.children })),
@@ -118,9 +167,12 @@
 			clearDraft(data.slug);
 			await goto(appPath(stepPath(data.slug, 'done')), { replaceState: true });
 		} else if (!left) {
-			if (isSoldOut(r.error)) await backToHotel(r.error.message);
+			const details = r.error.details as { expired?: unknown; bookedCode?: unknown } | null | undefined;
+			if (typeof details?.bookedCode === 'string') await alreadyBooked(details.bookedCode);
+			else if (details?.expired) deadline = Date.now();
+			else if (isSoldOut(r.error)) await backToHotel(r.error.message);
 			else {
-				error = r.error.code === 'NETWORK' ? { ...r.error, message: 'We could not confirm whether your booking went through. Contact the property before trying again.' } : r.error;
+				error = r.error.code === 'NETWORK' ? { ...r.error, message: 'We could not confirm whether your booking went through. Press Confirm booking again — you will not be booked twice.' } : r.error;
 				// Stale total or bank transfer withdrawn: reload so the guest sees it before confirming again.
 				if (r.error.code === 'CONFLICT' || r.error.code === 'VALIDATION') await search();
 			}
@@ -133,7 +185,12 @@
 
 <main class="mx-auto max-w-5xl p-4 sm:p-8">
 	<h1 class="mb-1 text-2xl font-semibold">Checkout</h1>
-	<p class="mb-6 text-sm"><a class="text-brand-700 hover:underline" href={appPath(stepPath(data.slug, 'hotel'))}>Change rooms or dates</a></p>
+	<div class="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-sm">
+		<a class="text-brand-700 hover:underline" href={appPath(stepPath(data.slug, 'hotel'))}>Change rooms or dates</a>
+		<HoldTimer deadline={pending ? null : deadline} onrefresh={load} />
+	</div>
+
+	{#if renewed}<p role="status" class="mb-4 border-l-2 border-amber-500 bg-amber-50 px-3 py-2 text-sm text-amber-900">Your session had expired. Your rooms are held again.</p>{/if}
 
 	{#if view}
 		<div class="grid gap-4 lg:grid-cols-[1fr_320px]">
@@ -210,5 +267,6 @@
 		<p role="status" class="text-sm text-slate-500">Checking availability…</p>
 	{:else}
 		<ErrorNote {error} />
+		<button type="button" class="btn-primary mt-3" onclick={load}>Retry</button>
 	{/if}
 </main>

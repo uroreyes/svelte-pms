@@ -24,6 +24,9 @@
 
 <main class="mx-auto max-w-lg p-4 sm:p-8">
 	<h1 class="mb-4 text-xl font-semibold">Find my booking</h1>
+	{#if page.url.searchParams.get('booked') === '1' && !booking}
+		<p role="status" class="mb-4 text-sm text-emerald-800">Your booking is already confirmed. Enter your last name to view it.</p>
+	{/if}
 	<form onsubmit={lookup} class="card space-y-3 p-4">
 		<div><label class="label" for="c-code">Confirmation code</label><input id="c-code" class="input font-mono uppercase" bind:value={code} required maxlength="12" /></div>
 		<div><label class="label" for="c-ln">Last name</label><input id="c-ln" class="input" bind:value={lastName} required maxlength="60" /></div>
