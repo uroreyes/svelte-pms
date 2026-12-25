@@ -31,6 +31,7 @@ export const searchAvailability: PublicQueryHandler<typeof SearchAvailability> =
 		const fits = guests <= t.maxOccupancy;
 		return (plans.get(t.id) ?? []).map((plan) => {
 			const pd = planDays.get(plan.id ?? '') ?? NO_DAYS;
+			const priced = priceNights(days, plan, pd, party);
 			const pv = evaluatePlan(plan, pd, nights);
 			const bookable = fits && verdict.bookable && pv.ok;
 			const reason = !fits ? 'OCCUPANCY' : !verdict.bookable ? verdict.reason : !pv.ok ? pv.reason : null;
@@ -48,7 +49,8 @@ export const searchAvailability: PublicQueryHandler<typeof SearchAvailability> =
 				message,
 				fewLeft: verdict.bookable && verdict.remaining <= 3 ? verdict.remaining : null,
 				maxRooms: verdict.bookable ? Math.min(5, verdict.remaining) : 0,
-				quote: quoteStay(priceNights(days, plan, pd, party), taxRules, guests)
+				quote: quoteStay(priced, taxRules, guests),
+				depositCents: quoteStay(priced.slice(0, 1), taxRules, guests).totalCents
 			};
 		});
 	});

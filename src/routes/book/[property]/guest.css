@@ -1,0 +1,58 @@
+/* Guest booking pages only: the staff app keeps the theme in app.css. */
+.guest {
+	--color-brand-50: #eef6f5;
+	--color-brand-100: #d5e9e7;
+	--color-brand-500: #1d7a78;
+	--color-brand-600: #0f5257;
+	--color-brand-700: #0a3d41;
+	--font-sans: 'Karla Variable', ui-sans-serif, system-ui, sans-serif;
+	background: #fff;
+	font-family: var(--font-sans);
+}
+
+.guest h1,
+.guest h2,
+.guest h3 {
+	font-family: 'Newsreader Variable', Georgia, serif;
+	font-weight: 500;
+	letter-spacing: -0.01em;
+}
+
+.guest .btn-primary,
+.guest .btn-secondary {
+	border-radius: 0.25rem;
+}
+
+.guest .btn-primary {
+	min-height: 2.75rem;
+	padding-inline: 1.25rem;
+}
+
+.guest .label {
+	font-size: 0.875rem;
+	letter-spacing: normal;
+	text-transform: none;
+	color: var(--color-slate-700);
+}
+
+.guest .card {
+	border-radius: 0.25rem;
+	box-shadow: none;
+}
+
+/* Checkout reads as one form with dividers, not a stack of boxes. */
+.guest form fieldset > .card {
+	border-width: 1px 0 0;
+	border-radius: 0;
+	padding: 1.25rem 0 0.5rem;
+}
+
+.guest h2.font-semibold {
+	font-size: 1.25rem;
+}
+
+.guest legend {
+	font-family: 'Newsreader Variable', Georgia, serif;
+	font-size: 1.25rem;
+	font-weight: 500;
+}

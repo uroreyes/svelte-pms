@@ -22,6 +22,8 @@ export interface AvailabilityOffer {
 	maxRooms: number;
 	/** Price for ONE room with the searched party. */
 	quote: StayQuote;
+	/** Bank deposit for ONE room: the first night with its taxes. The rest is paid at the hotel. */
+	depositCents: number;
 }
 
 export interface AvailabilityView {

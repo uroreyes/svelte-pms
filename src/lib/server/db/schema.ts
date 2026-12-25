@@ -3,6 +3,7 @@ import {
 	boolean,
 	char,
 	check,
+	customType,
 	date,
 	jsonb,
 	index,
@@ -54,6 +55,7 @@ export const bookingPaymentChoice = pgEnum('booking_payment_choice', BOOKING_PAY
 const pk = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow();
 const day = (name: string) => date(name, { mode: 'string' });
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 const nonNegative = (name: string, col: AnyColumn) => check(name, sql`${col} >= 0`);
 
 export const property = pgTable(
@@ -71,6 +73,15 @@ export const property = pgTable(
 		invoicePrefix: text('invoice_prefix').notNull().default('INV-'),
 		/** Shown on the public payment page when set. Empty = bank transfer hidden. */
 		bankTransferDetails: text('bank_transfer_details').notNull().default(''),
+		description: text('description').notNull().default(''),
+		facilities: text('facilities').array().notNull().default(sql`'{}'::text[]`),
+		checkInTime: text('check_in_time').notNull().default(''),
+		checkOutTime: text('check_out_time').notNull().default(''),
+		importantInfo: text('important_info').notNull().default(''),
+		childPolicy: text('child_policy').notNull().default(''),
+		extraBedPolicy: text('extra_bed_policy').notNull().default(''),
+		petPolicy: text('pet_policy').notNull().default(''),
+		bookingTerms: text('booking_terms').notNull().default(''),
 		createdAt: createdAt()
 	},
 	(t) => [check('property_tax_rate_range', sql`${t.taxRateBp} BETWEEN 0 AND 10000`)]
@@ -141,12 +152,38 @@ export const roomType = pgTable(
 		baseOccupancy: integer('base_occupancy').notNull().default(2),
 		maxOccupancy: integer('max_occupancy').notNull(),
 		amenities: text('amenities').array().notNull().default(sql`'{}'::text[]`),
+		description: text('description').notNull().default(''),
+		bedType: text('bed_type').notNull().default(''),
+		sizeSqm: integer('size_sqm'),
 		createdAt: createdAt()
 	},
 	(t) => [
 		uniqueIndex('room_type_property_name_uq').on(t.propertyId, t.name),
 		nonNegative('room_type_base_rate_nn', t.baseRateCents),
-		check('room_type_occupancy_ck', sql`${t.baseOccupancy} >= 1 AND ${t.maxOccupancy} >= ${t.baseOccupancy}`)
+		check('room_type_occupancy_ck', sql`${t.baseOccupancy} >= 1 AND ${t.maxOccupancy} >= ${t.baseOccupancy}`),
+		check('room_type_size_ck', sql`${t.sizeSqm} IS NULL OR ${t.sizeSqm} > 0`)
+	]
+);
+
+/** Hotel gallery when roomTypeId is null; otherwise that room type's gallery. Bytes leave the server only through the public photo query. */
+export const photo = pgTable(
+	'photo',
+	{
+		id: pk(),
+		propertyId: uuid('property_id')
+			.notNull()
+			.references(() => property.id),
+		roomTypeId: uuid('room_type_id').references(() => roomType.id),
+		contentType: text('content_type').notNull(),
+		bytes: bytea('bytes').notNull(),
+		alt: text('alt').notNull().default(''),
+		sortOrder: integer('sort_order').notNull().default(0),
+		createdAt: createdAt()
+	},
+	(t) => [
+		index('photo_gallery_idx').on(t.propertyId, t.roomTypeId, t.sortOrder),
+		check('photo_type_ck', sql`${t.contentType} IN ('image/jpeg', 'image/png', 'image/webp')`),
+		check('photo_size_ck', sql`octet_length(${t.bytes}) <= 368640`)
 	]
 );
 

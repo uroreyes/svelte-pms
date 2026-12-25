@@ -102,6 +102,8 @@ describe.skipIf(!TEST_DB_URL)('pricing, taxes & bookings (integration)', () => {
 		const s = await executePublicQuery(SearchAvailability, searchAvailability, { property: f.slug, checkIn: '2030-05-01', checkOut: '2030-05-03', adults: '3' }, { db, now: NOW });
 		const byPlan = Object.fromEntries(s.offers.map((o) => [o.plan.name, o.quote.nights.map((n) => n.rateCents)]));
 		expect(byPlan).toEqual({ Flexible: [13000, 13000], 'Non-refundable': [11500, 11500] });
+		// bank deposit: first night only, with its 10% tax
+		expect(s.offers.find((o) => o.plan.name === 'Flexible')!.depositCents).toBe(14300);
 
 		await executeCommand(BulkUpdateRatePlan, bulkUpdateRatePlan, { ratePlanId: nr.ratePlanId, from: '2030-05-02', to: '2030-05-02', isClosed: true }, ctx(f));
 		expect(await code(book(f, [{ roomTypeId: t, ratePlanId: nr.ratePlanId, adults: 2 }], 0))).toBe('CONFLICT');

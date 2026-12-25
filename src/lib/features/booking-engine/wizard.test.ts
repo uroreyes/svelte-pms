@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AvailabilityOffer } from './search-availability/contract';
-import { cartTotal, clearDraft, emptyDraft, isSoldOut, loadDraft, missingStep, parseDraft, resolveCart, saveDraft, stepPath, type Draft, type Step } from './wizard';
+import { cartTotal, clearDraft, emptyDraft, fromNightCents, isSoldOut, loadDraft, missingStep, parseDraft, resolveCart, saveDraft, stepPath, type Draft } from './wizard';
 
 const EMPTY: Draft = {
 	checkIn: null,
@@ -37,6 +37,7 @@ const offer = (roomTypeId: string, ratePlanId: string | null, over: Partial<Avai
 	message: null,
 	fewLeft: null,
 	maxRooms: 5,
+	depositCents: 5_500,
 	quote: { nights: [], subtotalCents: 10_000, taxCents: 1_000, totalCents: 11_000, taxes: [] },
 	...over
 });
@@ -81,37 +82,21 @@ describe('draft storage', () => {
 });
 
 describe('step guard', () => {
-	it('opens every step for a complete draft', () => {
-		for (const step of ['dates', 'rooms', 'review', 'billing', 'payment'] as Step[]) expect(missingStep(complete(), step), step).toBeNull();
+	it('always opens the hotel page, and checkout once dates and a room are set', () => {
+		expect(missingStep(emptyDraft(), 'hotel')).toBeNull();
+		expect(missingStep(complete(), 'checkout')).toBeNull();
+		expect(missingStep({ ...complete(), guest: EMPTY.guest, billing: EMPTY.billing }, 'checkout')).toBeNull();
 	});
 
-	it('sends every later step back to dates when the stay is missing or not at least one night', () => {
-		for (const bad of [{ checkIn: null }, { checkOut: null }, { checkOut: '2030-05-01' }, { checkOut: '2030-04-30' }]) {
-			for (const step of ['rooms', 'review', 'billing', 'payment'] as Step[]) expect(missingStep({ ...complete(), ...bad }, step), step).toBe('dates');
-		}
-		expect(missingStep(emptyDraft(), 'dates')).toBeNull();
-	});
-
-	it('needs a room from review on', () => {
-		const draft = { ...complete(), rooms: [] };
-		expect(missingStep(draft, 'rooms')).toBeNull();
-		for (const step of ['review', 'billing', 'payment'] as Step[]) expect(missingStep(draft, step), step).toBe('rooms');
-	});
-
-	it('needs each required guest and billing field for payment, ignoring blanks', () => {
-		const d = complete();
-		const cases: Draft[] = [
-			...(['firstName', 'lastName', 'email'] as const).map((k) => ({ ...d, guest: { ...d.guest, [k]: '  ' } })),
-			...(['name', 'address'] as const).map((k) => ({ ...d, billing: { ...d.billing, [k]: '  ' } }))
-		];
-		for (const draft of cases) {
-			expect(missingStep(draft, 'payment'), JSON.stringify(draft)).toBe('billing');
-			expect(missingStep(draft, 'billing')).toBeNull();
+	it('sends checkout back to the hotel page without a stay of at least one night or a room', () => {
+		for (const bad of [{ checkIn: null }, { checkOut: null }, { checkOut: '2030-05-01' }, { checkOut: '2030-04-30' }, { rooms: [] }]) {
+			expect(missingStep({ ...complete(), ...bad }, 'checkout'), JSON.stringify(bad)).toBe('hotel');
 		}
 	});
 
 	it('builds base-less step paths', () => {
-		expect(stepPath('harbor-house', 'dates')).toBe('/book/harbor-house');
+		expect(stepPath('harbor-house', 'hotel')).toBe('/book/harbor-house');
+		expect(stepPath('harbor-house', 'checkout')).toBe('/book/harbor-house/checkout');
 		expect(stepPath('harbor-house', 'done')).toBe('/book/harbor-house/done');
 	});
 });
@@ -138,6 +123,20 @@ describe('cart', () => {
 		const { kept, dropped } = resolveCart([...Array(3).fill(entry('a')), ...Array(3).fill(entry('b'))], [offer('a', null), offer('b', null)]);
 		expect(kept).toHaveLength(5);
 		expect(dropped).toBe(1);
+	});
+});
+
+describe('from price', () => {
+	const priced = (rates: number[], bookable = true) =>
+		offer('a', null, { bookable, quote: { ...offer('a', null).quote, nights: rates.map((rateCents, i) => ({ date: `2030-05-0${i + 1}`, rateCents })) } });
+
+	it('is the lowest nightly rate over bookable offers only', () => {
+		expect(fromNightCents([priced([12_000, 9_500]), priced([10_000]), priced([5_000], false)])).toBe(9_500);
+	});
+
+	it('is null when nothing can be booked', () => {
+		expect(fromNightCents([])).toBeNull();
+		expect(fromNightCents([priced([5_000], false)])).toBeNull();
 	});
 });
 

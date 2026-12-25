@@ -1,62 +1,287 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { ask } from '$lib/shared/cqrs/client';
 	import type { ApiError } from '$lib/shared/cqrs/contract';
-	import { addDays, isIsoDate } from '$lib/shared/domain/dates';
+	import { addDays, formatDate } from '$lib/shared/domain/dates';
+	import { formatMoney } from '$lib/shared/domain/money';
 	import { appPath } from '$lib/shared/paths';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
-	import { GetBookingCalendar } from '$lib/features/booking-engine/get-calendar/contract';
-	import { SearchAvailability } from '$lib/features/booking-engine/search-availability/contract';
-	import { loadDraft, saveDraft, stepPath } from '$lib/features/booking-engine/wizard';
+	import BookingCalendar from '$lib/features/booking-engine/get-calendar/BookingCalendar.svelte';
+	import { SearchAvailability, type AvailabilityOffer, type AvailabilityView } from '$lib/features/booking-engine/search-availability/contract';
+	import GuestPicker from '$lib/features/booking-engine/ui/GuestPicker.svelte';
+	import PhotoGallery from '$lib/features/booking-engine/ui/PhotoGallery.svelte';
+	import { cartTotal, fromNightCents, loadDraft, resolveCart, saveDraft, stepPath } from '$lib/features/booking-engine/wizard';
 
 	let { data } = $props();
+	const hotel = $derived(data.hotel);
+	const property = $derived(hotel.property);
+
 	// svelte-ignore state_referenced_locally
 	let draft = $state(loadDraft(data.slug));
+	// svelte-ignore state_referenced_locally
+	if (!draft.checkIn || !draft.checkOut || draft.checkIn < data.hotel.today || draft.checkOut <= draft.checkIn) {
+		draft.checkIn = data.hotel.today;
+		draft.checkOut = addDays(data.hotel.today, 1);
+	}
 	$effect(() => saveDraft(data.slug, draft));
 
-	/** Business date in the property timezone; undefined until loaded. */
-	let today = $state<string>();
+	let view = $state<AvailabilityView | null>(null);
+	/** Cart: one offer per room, mirrored into `draft.rooms`. */
+	let cart = $state<AvailabilityOffer[]>([]);
+	let notice = $state('');
 	let error = $state<ApiError | null>(null);
-	let pending = $state(false);
-	let left = false;
+	let searching = $state(true);
+	/** The rate being booked in the modal, and the stay picked there. */
+	let picking = $state<AvailabilityOffer | null>(null);
+	let pickIn = $state<string | null>(null);
+	let pickOut = $state<string | null>(null);
+	let adults = $state(2);
+	let children = $state(0);
+	let rooms = $state(1);
+	let adding = $state(false);
+	let pickProblem = $state('');
+	let pickError = $state<ApiError | null>(null);
+	let dialog = $state<HTMLDialogElement>();
+	let roomsSection = $state<HTMLElement>();
+	let bottomBarHeight = $state(0);
 
-	onMount(() => {
-		void ask(GetBookingCalendar, { property: data.slug }).then((r) => {
-			if (r.ok) today = r.data.today;
-			else error = r.error;
-		});
-		return () => (left = true);
-	});
+	const band = 'grid gap-4 border-t border-slate-200 py-8 md:grid-cols-[14rem_minmax(0,1fr)]';
+	const money = (c: number) => formatMoney(c, property.currency);
+	const inCart = (roomTypeId: string) => cart.filter((c) => c.roomTypeId === roomTypeId).length;
+	const fromCents = $derived(view ? fromNightCents(view.offers) : null);
+	const policies = $derived(
+		[
+			['Check-in', property.checkInTime],
+			['Check-out', property.checkOutTime],
+			['Children', property.childPolicy],
+			['Extra beds', property.extraBedPolicy],
+			['Pets', property.petPolicy]
+		].filter(([, text]) => text)
+	);
 
-	async function search(e: SubmitEvent) {
-		e.preventDefault();
+	onMount(() => void search());
+
+	function setCart(offers: AvailabilityOffer[]) {
+		cart = offers;
+		draft.rooms = offers.map((o) => ({ roomTypeId: o.roomTypeId, ratePlanId: o.ratePlanId }));
+	}
+
+	const droppedNotice = (n: number) => (n > 0 ? `${n} room(s) are not available for these dates and were removed.` : '');
+
+	/** Prices for the current stay (tonight until the guest picks dates). */
+	async function search() {
 		const { checkIn, checkOut, adults, children } = draft;
-		if (!checkIn || !checkOut || pending) return;
-		pending = true;
-		error = null;
+		if (!checkIn || !checkOut) return;
 		const r = await ask(SearchAvailability, { property: data.slug, checkIn, checkOut, adults, children });
-		if (left) return;
+		searching = false;
 		if (r.ok) {
-			saveDraft(data.slug, draft);
-			await goto(appPath(stepPath(data.slug, 'rooms')));
-		} else error = r.error;
-		pending = false;
+			const { kept, dropped } = resolveCart(draft.rooms, r.data.offers);
+			notice = droppedNotice(dropped) || draft.notice;
+			draft.notice = '';
+			setCart(kept);
+			view = r.data;
+		} else {
+			error = r.error;
+		}
+		// Messages sit above the rooms, which may be off screen.
+		if (notice || error) {
+			await tick();
+			roomsSection?.scrollIntoView();
+		}
+	}
+
+	async function openPicker(offer: AvailabilityOffer) {
+		picking = offer;
+		// With rooms in the cart, start from their stay; otherwise the guest picks.
+		[pickIn, pickOut] = cart.length ? [draft.checkIn, draft.checkOut] : [null, null];
+		[adults, children, rooms] = [draft.adults, draft.children, 1];
+		pickProblem = '';
+		pickError = null;
+		await tick();
+		dialog?.showModal();
+	}
+
+	/** One stay per booking: adding a room re-checks the others against the same dates. */
+	async function addRoom(e: SubmitEvent) {
+		e.preventDefault();
+		const wanted = picking;
+		const [checkIn, checkOut] = [pickIn, pickOut];
+		if (!wanted || !checkIn || !checkOut || adding) return;
+		adding = true;
+		pickProblem = '';
+		pickError = null;
+		const r = await ask(SearchAvailability, { property: data.slug, checkIn, checkOut, adults, children });
+		adding = false;
+		if (picking !== wanted) return; // closed while waiting
+		if (!r.ok) {
+			pickError = r.error;
+			return;
+		}
+		const offer = r.data.offers.find((o) => o.key === wanted.key);
+		const { kept, dropped } = resolveCart(draft.rooms, r.data.offers);
+		const left = offer?.bookable ? Math.min(offer.maxRooms - kept.filter((k) => k.roomTypeId === offer.roomTypeId).length, 5 - kept.length) : 0;
+		if (!offer || left < rooms) {
+			pickProblem = offer?.message ?? (left > 0 ? `Only ${left} more of this room can be added for these dates.` : 'No more of this room is available for these dates.');
+			return;
+		}
+		Object.assign(draft, { checkIn, checkOut, adults, children });
+		view = r.data;
+		error = null;
+		notice = droppedNotice(dropped);
+		setCart([...kept, ...Array.from({ length: rooms }, () => offer)]);
+		dialog?.close();
+	}
+
+	async function toCheckout() {
+		saveDraft(data.slug, draft);
+		await goto(appPath(stepPath(data.slug, 'checkout')));
 	}
 </script>
 
-<svelte:head><title>Book your stay</title></svelte:head>
+<svelte:head><title>{property.name} · Book your stay</title></svelte:head>
 
-<main class="mx-auto max-w-3xl p-4 sm:p-8">
-	<h1 class="mb-1 text-2xl font-semibold">Book your stay</h1>
-	<p class="mb-6 text-sm text-slate-500">Best rate guaranteed when booking direct.</p>
+<main class="mx-auto max-w-5xl px-4 pb-16 sm:px-8">
+	<header class="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 py-8">
+		<div class="min-w-0">
+			<h1 class="text-4xl leading-tight text-balance sm:text-5xl">{property.name}</h1>
+			{#if property.address}<p class="mt-2 text-slate-600">{property.address}</p>{/if}
+		</div>
+		{#if fromCents !== null}
+			<div class="flex items-center gap-4">
+				<p class="text-sm text-slate-600">From <span class="text-2xl font-semibold text-slate-900">{money(fromCents)}</span> a night</p>
+				<a class="btn-primary" href="#rooms">See rooms</a>
+			</div>
+		{/if}
+	</header>
 
-	<form onsubmit={search} class="card grid gap-3 p-4 sm:grid-cols-2">
-		<div><label class="label" for="b-in">Check-in</label><input id="b-in" class="input" type="date" min={today} bind:value={draft.checkIn} required /></div>
-		<div><label class="label" for="b-out">Check-out</label><input id="b-out" class="input" type="date" min={draft.checkIn && isIsoDate(draft.checkIn) ? addDays(draft.checkIn, 1) : today} bind:value={draft.checkOut} required /></div>
-		<div><label class="label" for="b-a">Adults per room</label><input id="b-a" class="input" type="number" min="1" max="20" bind:value={draft.adults} required /></div>
-		<div><label class="label" for="b-c">Children per room</label><input id="b-c" class="input" type="number" min="0" max="20" bind:value={draft.children} required /></div>
-		<div class="sm:col-span-2"><button class="btn-primary w-full" disabled={pending}>Search</button></div>
-	</form>
-	<div class="mt-4"><ErrorNote {error} /></div>
+	<PhotoGallery slug={data.slug} photos={hotel.photos} name={property.name} variant="hotel" />
+
+	{#if property.description}
+		<p class="max-w-3xl py-10 font-['Newsreader_Variable',Georgia,serif] text-2xl leading-snug whitespace-pre-line">{property.description}</p>
+	{/if}
+
+	<section id="rooms" bind:this={roomsSection} aria-labelledby="rooms-title" class="scroll-mt-4 border-t border-slate-900 pt-6">
+		<div class="space-y-2 pb-2">
+			<h2 id="rooms-title" class="text-3xl">Rooms</h2>
+			{#if view}<p class="text-sm text-slate-600">Prices for {formatDate(view.checkIn)} → {formatDate(view.checkOut)} · {view.nights} night{view.nights > 1 ? 's' : ''}, including taxes. Choose your dates with Book now.</p>{/if}
+			<ErrorNote {error} />
+			{#if searching}<p role="status" class="text-sm text-slate-500">Checking availability…</p>{/if}
+			{#if notice}<p role="status" class="border-l-2 border-amber-500 bg-amber-50 px-3 py-2 text-sm text-amber-900">{notice}</p>{/if}
+			{#if view && view.offers.every((o) => !o.bookable)}
+				<p role="status" class="text-sm text-rose-700">No room can be booked for these dates. Choose other dates with Book now.</p>
+			{/if}
+		</div>
+
+		<div class="divide-y divide-slate-200">
+			{#each hotel.roomTypes as room (room.id)}
+				{@const offers = view?.offers.filter((o) => o.roomTypeId === room.id) ?? []}
+				{@const fewLeft = offers[0]?.fewLeft}
+				<article class="grid items-start gap-5 py-8 {room.photos.length ? 'md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:gap-8' : ''}">
+					<PhotoGallery slug={data.slug} photos={room.photos} name={room.name} variant="room" />
+					<div class="min-w-0">
+						<h3 class="text-2xl">{room.name}</h3>
+						<p class="mt-1 text-sm text-slate-600">
+							{[room.sizeSqm ? `${room.sizeSqm} m²` : '', room.bedType, `Sleeps ${room.maxOccupancy}`].filter(Boolean).join(' · ')}{#if fewLeft}{' · '}<span class="font-semibold text-amber-800">only {fewLeft} left</span>{/if}
+						</p>
+						{#if room.description}<p class="mt-3 whitespace-pre-line">{room.description}</p>{/if}
+						{#if room.amenities.length}<p class="mt-2 text-sm text-slate-600">{room.amenities.join(' · ')}</p>{/if}
+
+						{#if offers.length}
+							<ul class="mt-4 divide-y divide-slate-200 border-t border-slate-200">
+								{#each offers as o (o.key)}
+									<li class="flex flex-wrap items-center justify-between gap-3 py-4">
+										<div class="min-w-0 text-sm">
+											<div class="text-base font-semibold">{o.plan.name}</div>
+											{#if o.plan.breakfastIncluded}<p class="text-emerald-800">Breakfast included</p>{/if}
+											{#if !o.plan.refundable}<p class="text-amber-800">Non-refundable</p>{:else if o.plan.freeCancellationDays != null}<p class="text-slate-600">Free cancellation until {o.plan.freeCancellationDays} day(s) before</p>{/if}
+											{#if o.message}<p class="text-rose-700">{o.message}</p>{/if}
+											<details class="text-slate-500">
+												<summary class="cursor-pointer py-1 underline decoration-slate-300 underline-offset-4">Price details</summary>
+												<ul>{#each o.quote.nights as n (n.date)}<li>{formatDate(n.date)}: {money(n.rateCents)}</li>{/each}</ul>
+												{#each o.quote.taxes as t (t.name)}<p>{t.name}: {money(t.amountCents)}</p>{/each}
+											</details>
+										</div>
+										<div class="ml-auto flex items-center gap-4">
+											<div class="text-xl font-semibold tabular-nums">{money(o.quote.totalCents)}</div>
+											<button type="button" class="btn-primary" aria-label="Book now: {o.name}, {o.plan.name}" disabled={searching || cart.length >= 5} onclick={() => openPicker(o)}>Book now</button>
+										</div>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</div>
+				</article>
+			{/each}
+		</div>
+		{#if view?.property.taxNotes.length}<p class="pb-8 text-xs text-slate-500">Taxes: {view.property.taxNotes.join(' · ')}</p>{/if}
+	</section>
+
+	{#if property.facilities.length}
+		<section class="{band}">
+			<h2 class="text-2xl">Facilities</h2>
+			<ul class="grid gap-x-8 gap-y-2 sm:grid-cols-2">{#each property.facilities as f, i (i)}<li>{f}</li>{/each}</ul>
+		</section>
+	{/if}
+
+	{#if policies.length}
+		<section class="{band}">
+			<h2 class="text-2xl">Policies</h2>
+			<dl class="space-y-3">
+				{#each policies as [title, text] (title)}
+					<div class="grid gap-1 sm:grid-cols-[9rem_minmax(0,1fr)]">
+						<dt class="font-semibold">{title}</dt>
+						<dd class="whitespace-pre-line">{text}</dd>
+					</div>
+				{/each}
+			</dl>
+		</section>
+	{/if}
+
+	{#if property.address}
+		<section class="{band}">
+			<h2 class="text-2xl">Location</h2>
+			<p class="whitespace-pre-line">{property.address}</p>
+		</section>
+	{/if}
 </main>
+
+{#if picking}
+	<dialog bind:this={dialog} onclose={() => (picking = null)} aria-labelledby="pick-title" class="m-auto max-h-[calc(100dvh-1rem)] w-[min(40rem,calc(100vw-1rem))] overflow-y-auto rounded-lg p-3 shadow-xl backdrop:bg-slate-900/50 sm:p-4">
+		<form onsubmit={addRoom} class="space-y-2">
+			<div class="flex items-start justify-between gap-3">
+				<h2 id="pick-title" class="text-lg leading-tight font-semibold">{picking.name} <span class="block text-sm font-normal text-slate-600">{picking.plan.name}</span></h2>
+				<button type="button" class="btn-secondary h-8 w-8 shrink-0 justify-center p-0" aria-label="Close" onclick={() => dialog?.close()}>✕</button>
+			</div>
+			<GuestPicker bind:rooms bind:adults bind:children maxRooms={5 - cart.length} />
+			<BookingCalendar slug={data.slug} roomTypeId={picking.roomTypeId} bind:checkIn={pickIn} bind:checkOut={pickOut} />
+			{#if cart.length}<p class="text-xs text-slate-500">All rooms in one booking share these dates and guest numbers.</p>{/if}
+			<ErrorNote error={pickError} />
+			{#if pickProblem}<p role="alert" class="text-sm text-rose-700">{pickProblem}</p>{/if}
+			<button class="btn-primary w-full" disabled={!pickIn || !pickOut || adding}>Add {rooms > 1 ? `${rooms} rooms` : 'room'}</button>
+		</form>
+	</dialog>
+{/if}
+
+{#if view && cart.length}
+	<div style:height="{bottomBarHeight}px"></div>
+	<section aria-label="Your booking" bind:offsetHeight={bottomBarHeight} class="fixed inset-x-0 bottom-0 border-t border-slate-200 bg-white shadow-lg">
+		<div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-8">
+			<ul class="max-h-32 min-w-0 flex-1 basis-72 overflow-y-auto text-sm">
+				{#each cart as o, i (i)}
+					<li class="flex items-center justify-between gap-3 sm:justify-start">
+						<span class="min-w-0 truncate">{o.name} · {o.plan.name}</span>
+						<button type="button" class="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:text-rose-700" title="Remove" aria-label="Remove room {i + 1}: {o.name}, {o.plan.name}" onclick={() => setCart(cart.filter((_, j) => j !== i))}><svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6m0-6-6 6" /></svg></button>
+					</li>
+				{/each}
+			</ul>
+			<div class="ml-auto flex items-center gap-4">
+				<p class="text-right" aria-live="polite">
+					<span class="block text-xs text-slate-600">{cart.length} room{cart.length > 1 ? 's' : ''}, incl. taxes</span>
+					<span class="text-lg font-semibold">{money(cartTotal(cart))}</span>
+				</p>
+				<button type="button" class="btn-primary" disabled={searching} onclick={toCheckout}>Continue</button>
+			</div>
+		</div>
+	</section>
+{/if}

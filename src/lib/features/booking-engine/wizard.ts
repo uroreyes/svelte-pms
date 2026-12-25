@@ -6,7 +6,7 @@ import { BOOKING_PAYMENT_CHOICES, type BookingPaymentChoice } from '$lib/shared/
 import type { CreatedBooking } from './create-booking/contract';
 import type { AvailabilityOffer } from './search-availability/contract';
 
-export type Step = 'dates' | 'rooms' | 'review' | 'billing' | 'payment';
+export type Step = 'hotel' | 'checkout';
 
 export interface CartEntry {
 	roomTypeId: string;
@@ -24,7 +24,7 @@ export interface Draft {
 	notes: string;
 	billing: { name: string; company: string; address: string; taxId: string };
 	paymentChoice: BookingPaymentChoice;
-	/** One-shot message shown on the rooms page. */
+	/** One-shot message shown on the hotel page. */
 	notice: string;
 }
 
@@ -38,6 +38,8 @@ export interface DoneRecord {
 	guestName: string;
 	paymentChoice: BookingPaymentChoice;
 	bankTransferDetails: string | null;
+	/** Amount to deposit now; null when paying at the hotel. */
+	depositCents: number | null;
 }
 
 const MAX_ROOMS = 5;
@@ -129,18 +131,14 @@ export function saveDone(slug: string, record: DoneRecord): void {
 
 /** First earlier step that still lacks data, or null when `step` may open. */
 export function missingStep(draft: Draft, step: Step): Step | null {
-	if (step === 'dates') return null;
-	if (!draft.checkIn || !draft.checkOut || draft.checkOut <= draft.checkIn) return 'dates';
-	if (step === 'rooms') return null;
-	if (draft.rooms.length === 0) return 'rooms';
-	if (step !== 'payment') return null;
-	const required = [draft.guest.firstName, draft.guest.lastName, draft.guest.email, draft.billing.name, draft.billing.address];
-	return required.every((v) => v.trim()) ? null : 'billing';
+	if (step === 'hotel') return null;
+	const ready = draft.checkIn && draft.checkOut && draft.checkOut > draft.checkIn && draft.rooms.length > 0;
+	return ready ? null : 'hotel';
 }
 
 /** Base-less path: wrap in `appPath()` before navigating. */
 export function stepPath(slug: string, step: Step | 'done'): string {
-	return step === 'dates' ? `/book/${slug}` : `/book/${slug}/${step}`;
+	return step === 'hotel' ? `/book/${slug}` : `/book/${slug}/${step}`;
 }
 
 /** Match the cart against fresh offers, dropping what can no longer be booked. */
@@ -156,6 +154,16 @@ export function resolveCart(rooms: CartEntry[], offers: AvailabilityOffer[]): { 
 
 export function cartTotal(offers: AvailabilityOffer[]): number {
 	return offers.reduce((sum, o) => sum + o.quote.totalCents, 0);
+}
+
+export function cartDeposit(offers: AvailabilityOffer[]): number {
+	return offers.reduce((sum, o) => sum + o.depositCents, 0);
+}
+
+/** Lowest nightly rate among bookable offers, or null when nothing can be booked. */
+export function fromNightCents(offers: AvailabilityOffer[]): number | null {
+	const rates = offers.filter((o) => o.bookable).flatMap((o) => o.quote.nights.map((n) => n.rateCents));
+	return rates.length ? Math.min(...rates) : null;
 }
 
 /** Inventory conflicts carry `details.reason`; a stale total carries `details.totalCents`. */

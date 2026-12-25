@@ -14,6 +14,16 @@ export const UpdatePropertySettings = command<{ propertyId: string }>()({
 		timezone: ianaTimezone,
 		roomPostingMode: z.enum(ROOM_POSTING_MODES),
 		/** Omitted = keep, '' = clear (hides bank transfer on the booking page). */
-		bankTransferDetails: z.string().trim().max(500).optional()
+		bankTransferDetails: z.string().trim().max(500).optional(),
+		/** Hotel page content. Omitted = keep, '' / [] = clear. */
+		description: z.string().trim().max(2000).optional(),
+		facilities: z.array(shortText(60)).max(40).optional(),
+		checkInTime: z.string().trim().max(40).optional(),
+		checkOutTime: z.string().trim().max(40).optional(),
+		importantInfo: z.string().trim().max(2000).optional(),
+		childPolicy: z.string().trim().max(1000).optional(),
+		extraBedPolicy: z.string().trim().max(1000).optional(),
+		petPolicy: z.string().trim().max(1000).optional(),
+		bookingTerms: z.string().trim().max(4000).optional()
 	})
 });

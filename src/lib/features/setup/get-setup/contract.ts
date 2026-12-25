@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { query } from '$lib/shared/cqrs/contract';
 import type { ChargeCategory, HousekeepingStatus, RateAdjustment, RoomPostingMode, TaxKind, TaxScope } from '$lib/shared/domain/enums';
+import type { PhotoRef } from '$lib/shared/domain/photo';
 
 export interface SetupView {
 	property: {
@@ -12,6 +13,17 @@ export interface SetupView {
 		timezone: string;
 		roomPostingMode: RoomPostingMode;
 		bankTransferDetails: string;
+		description: string;
+		facilities: string[];
+		checkInTime: string;
+		checkOutTime: string;
+		importantInfo: string;
+		childPolicy: string;
+		extraBedPolicy: string;
+		petPolicy: string;
+		bookingTerms: string;
+		/** Hotel gallery, in display order. */
+		photos: PhotoRef[];
 	};
 	roomTypes: {
 		id: string;
@@ -20,6 +32,10 @@ export interface SetupView {
 		baseOccupancy: number;
 		maxOccupancy: number;
 		amenities: string[];
+		description: string;
+		bedType: string;
+		sizeSqm: number | null;
+		photos: PhotoRef[];
 		units: { id: string; roomNumber: string; floor: number; housekeepingStatus: HousekeepingStatus }[];
 		ratePlans: RatePlanView[];
 	}[];

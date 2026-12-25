@@ -86,7 +86,7 @@ export function interleaveByType<T extends { roomTypeId: string }>(units: readon
 }
 
 /** Same rule as the operational reset: active, non-system ADMIN without a pending password change. */
-async function resolveOperator(db: DB, propertyId: string, slug: string, email: string | null): Promise<Actor> {
+export async function resolveOperator(db: DB, propertyId: string, slug: string, email: string | null): Promise<Actor> {
 	const [op] = await db
 		.select({ id: staffUser.id, name: staffUser.name, email: staffUser.email })
 		.from(staffUser)

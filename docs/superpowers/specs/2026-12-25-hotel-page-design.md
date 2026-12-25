@@ -5,7 +5,7 @@
 **Approaches:** (A) layout with today's data only. (B, chosen) A plus hotel content edited in Setup: photos, descriptions, policies.
 
 ## Pages
-- **Hotel page** `/book/[property]`: dates + guests bar; photo gallery; "from" price; rooms (photos, size, beds, amenities) each with rate rows and a Book button; per-room availability calendar; overview; location (address); facilities; policies. Booking up to 5 rooms: Book adds, a bottom bar shows total and Continue. Replaces the dates and rooms pages.
+- **Hotel page** `/book/[property]` (2026-12-25: no dates bar; "Book now" opens a modal with calendar + guests, no Availability button): photo gallery; "from" price; rooms (photos, size, beds, amenities) each with rate rows and a Book button; per-room availability calendar; overview; location (address); facilities; policies. Booking up to 5 rooms: Book adds, a bottom bar shows total and Continue. Replaces the dates and rooms pages.
 - **Checkout** `/book/[property]/checkout`: important info, guest, contact, billing (same-as checkbox), special requests, payment choice, terms agreement, Confirm. Sticky summary: hotel, dates, rooms, refundable or not, nights and taxes breakdown, total. Replaces review, billing and payment.
 - Confirmation page unchanged.
 

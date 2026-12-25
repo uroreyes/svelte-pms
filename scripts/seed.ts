@@ -1,8 +1,9 @@
 /**
  * Dev seed. Goes through the same slice handlers as the HTTP API (executeCommand),
  * so seeded data obeys every invariant. Idempotent: exits if the property exists.
- *   DATABASE_URL=… npm run db:seed              (setup + demo bookings)
+ *   DATABASE_URL=… npm run db:seed              (setup + demo bookings + sample hotel page content)
  *   DATABASE_URL=… npm run db:seed -- --no-demo (setup only: rooms, rates, taxes, catalog, staff)
+ *   DATABASE_URL=… npm run db:seed -- --content (existing Harbor House only: fill empty hotel page texts and galleries)
  * Demo bookings for an existing property: scripts/seed-demo.ts.
  */
 import { randomBytes } from 'node:crypto';
@@ -13,7 +14,8 @@ import { hashPassword } from '$lib/server/auth/password';
 import { executeCommand } from '$lib/server/cqrs/execute';
 import type { Actor } from '$lib/server/cqrs/actor';
 import { parseKeyring } from '$lib/server/security/crypto';
-import { seedDemoBookings } from '$lib/server/maintenance/seed-demo';
+import { errorSummary, seedDemoBookings } from '$lib/server/maintenance/seed-demo';
+import { seedDemoContent } from '$lib/server/maintenance/seed-content';
 import { UpsertChannelMapping } from '$lib/features/channels/upsert-mapping/contract';
 import { upsertChannelMapping } from '$lib/features/channels/upsert-mapping/handler.server';
 
@@ -21,13 +23,28 @@ const url = process.env.DATABASE_URL;
 if (!url) throw new Error('DATABASE_URL is not set');
 const ring = parseKeyring(process.env.PII_ENCRYPTION_KEY, process.env.PII_ENCRYPTION_PREVIOUS_KEYS);
 const flags = process.argv.slice(2);
-const unknown = flags.filter((f) => f !== '--no-demo');
-if (unknown.length) throw new Error(`Unknown argument(s): ${unknown.join(' ')} (only --no-demo is supported)`);
-const withDemo = !flags.includes('--no-demo');
+if (flags.length > 1 || (flags[0] && flags[0] !== '--no-demo' && flags[0] !== '--content')) {
+	throw new Error(`Invalid argument(s): ${flags.join(' ')} (use --no-demo or --content)`);
+}
+const withDemo = flags[0] !== '--no-demo';
+const contentOnly = flags[0] === '--content';
+const photoDir = new URL('./demo-photos/', import.meta.url);
 const { db, close } = createDb(url, { max: 2 });
+
+async function addContent(propertySlug: string, operatorEmail: string | null) {
+	const content = await seedDemoContent(db, { propertySlug, operatorEmail, photoDir, now: new Date() });
+	console.log(`Sample hotel page content: ${content.photos} photo(s) added.`);
+	for (const skipped of content.skipped) console.warn(`  skipped ${skipped}`);
+}
 
 async function main() {
 	const [existing] = await db.select().from(property).where(eq(property.slug, 'harbor-house'));
+	if (contentOnly) {
+		if (existing) return addContent(existing.slug, null);
+		console.error('Not seeded yet (property "harbor-house" does not exist).');
+		process.exitCode = 1;
+		return;
+	}
 	if (existing) {
 		console.log('Already seeded (property "harbor-house" exists).');
 		return;
@@ -114,11 +131,14 @@ async function main() {
 	console.log(`  manager@harbor.test    / ${staffPassword}`);
 	console.log(`  revenue@harbor.test    / ${staffPassword}`);
 	console.log('  Public booking page: /book/harbor-house');
+
+	// After the passwords are printed: a failure here must not lose them.
+	if (withDemo) await addContent(p!.slug, admin.email);
 }
 
 main()
 	.catch((e) => {
-		console.error(e);
+		console.error(errorSummary(e));
 		process.exitCode = 1;
 	})
 	.finally(close);

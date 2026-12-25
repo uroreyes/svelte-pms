@@ -3,11 +3,14 @@
 	import { createAction } from '$lib/shared/ui/action.svelte';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import { UpdatePropertySettings } from '$lib/features/setup/update-property-settings/contract';
+	import PhotoManager from '$lib/features/setup/upload-photo/PhotoManager.svelte';
 
 	let { data } = $props();
 	const save = createAction(UpdatePropertySettings, { invalidates: ['app:setup'] });
 	// svelte-ignore state_referenced_locally
 	let prop = $state({ ...data.setup.property });
+	// svelte-ignore state_referenced_locally
+	let facilities = $state(data.setup.property.facilities.join('\n'));
 	let saved = $state(false);
 
 	async function submit(e: SubmitEvent) {
@@ -18,7 +21,16 @@
 			currency: prop.currency,
 			timezone: prop.timezone,
 			roomPostingMode: prop.roomPostingMode as RoomPostingMode,
-			bankTransferDetails: prop.bankTransferDetails
+			bankTransferDetails: prop.bankTransferDetails,
+			description: prop.description,
+			facilities: facilities.split('\n').map((f) => f.trim()).filter(Boolean),
+			checkInTime: prop.checkInTime,
+			checkOutTime: prop.checkOutTime,
+			importantInfo: prop.importantInfo,
+			childPolicy: prop.childPolicy,
+			extraBedPolicy: prop.extraBedPolicy,
+			petPolicy: prop.petPolicy,
+			bookingTerms: prop.bookingTerms
 		}));
 	}
 </script>
@@ -35,14 +47,34 @@
 			<select id="p-pm" class="input" bind:value={prop.roomPostingMode}>{#each ROOM_POSTING_MODES as m (m)}<option value={m}>{m === 'UPFRONT' ? 'Whole stay at check-in' : 'Nightly (night audit)'}</option>{/each}</select>
 		</div>
 		<div class="sm:col-span-2">
-			<label class="label" for="p-bt">Bank transfer details</label>
+			<label class="label" for="p-bt">Bank deposit details</label>
 			<textarea id="p-bt" class="input" rows="4" maxlength="500" aria-describedby="p-bt-hint" bind:value={prop.bankTransferDetails}></textarea>
-			<p id="p-bt-hint" class="mt-1 text-xs text-slate-500">Shown to anyone using the public booking page. Leave empty to hide bank transfer.</p>
+			<p id="p-bt-hint" class="mt-1 text-xs text-slate-500">Shown to anyone using the public booking page. Guests deposit the first night and pay the rest at the hotel. Leave empty to hide bank deposit.</p>
 		</div>
+		<h3 class="mt-2 font-semibold sm:col-span-2">Hotel page content</h3>
+		<p class="-mt-2 text-xs text-slate-500 sm:col-span-2">Shown on the public booking page. Empty fields are hidden.</p>
+		<div class="sm:col-span-2"><label class="label" for="p-d">Description</label><textarea id="p-d" class="input" rows="5" maxlength="2000" bind:value={prop.description}></textarea></div>
+		<div class="sm:col-span-2">
+			<label class="label" for="p-f">Facilities</label>
+			<textarea id="p-f" class="input" rows="5" aria-describedby="p-f-hint" bind:value={facilities}></textarea>
+			<p id="p-f-hint" class="mt-1 text-xs text-slate-500">One per line. Up to 40 lines of 60 characters.</p>
+		</div>
+		<div><label class="label" for="p-ci">Check-in time</label><input id="p-ci" class="input" bind:value={prop.checkInTime} maxlength="40" placeholder="e.g. From 14:00" /></div>
+		<div><label class="label" for="p-co">Check-out time</label><input id="p-co" class="input" bind:value={prop.checkOutTime} maxlength="40" placeholder="e.g. Until 11:00" /></div>
+		<div class="sm:col-span-2"><label class="label" for="p-ii">Important information</label><textarea id="p-ii" class="input" rows="4" maxlength="2000" bind:value={prop.importantInfo}></textarea></div>
+		<div class="sm:col-span-2"><label class="label" for="p-cp">Child policy</label><textarea id="p-cp" class="input" rows="3" maxlength="1000" bind:value={prop.childPolicy}></textarea></div>
+		<div class="sm:col-span-2"><label class="label" for="p-eb">Extra bed policy</label><textarea id="p-eb" class="input" rows="3" maxlength="1000" bind:value={prop.extraBedPolicy}></textarea></div>
+		<div class="sm:col-span-2"><label class="label" for="p-pp">Pet policy</label><textarea id="p-pp" class="input" rows="3" maxlength="1000" bind:value={prop.petPolicy}></textarea></div>
+		<div class="sm:col-span-2"><label class="label" for="p-t">Booking terms</label><textarea id="p-t" class="input" rows="6" maxlength="4000" bind:value={prop.bookingTerms}></textarea></div>
 		<div class="sm:col-span-2"><ErrorNote error={save.error} /></div>
 		<div class="flex items-center gap-3 sm:col-span-2">
 			<button class="btn-primary" disabled={save.pending}>Save property</button>
 			{#if saved && !save.error}<span class="text-xs text-emerald-700">Saved</span>{/if}
 		</div>
 	</form>
+</section>
+
+<section class="card mt-4 max-w-3xl p-4">
+	<h2 class="mb-3 font-semibold">Hotel photos</h2>
+	<PhotoManager slug={data.setup.property.slug} roomTypeId={null} photos={data.setup.property.photos} />
 </section>

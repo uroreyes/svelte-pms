@@ -25,6 +25,10 @@
 		<div class="space-y-1 border-t border-slate-200 pt-3 text-sm">
 			<p>Payment: <b>{BOOKING_PAYMENT_LABEL[done.paymentChoice]}</b></p>
 			{#if done.paymentChoice === 'BANK_TRANSFER'}
+				{#if done.depositCents != null}
+					<p class="font-semibold">Deposit now: {formatMoney(done.depositCents, done.currency)}</p>
+					<p>Balance at the hotel: {formatMoney(done.booking.totalCents - done.depositCents, done.currency)}</p>
+				{/if}
 				<p class="whitespace-pre-line break-words">{done.bankTransferDetails}</p>
 				<p>Reference: <span class="font-mono font-semibold">{done.booking.confirmationCode}</span></p>
 			{/if}

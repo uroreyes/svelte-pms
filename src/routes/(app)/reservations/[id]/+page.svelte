@@ -89,7 +89,7 @@
 				<div class="sm:col-span-2">
 					<div class="label">Payment choice</div>
 					<div class="text-sm">{BOOKING_PAYMENT_LABEL[web.paymentChoice]}</div>
-					{#if web.paymentChoice === 'BANK_TRANSFER'}<div class="text-xs text-slate-500">Post the payment to the folio when received.</div>{/if}
+					{#if web.paymentChoice === 'BANK_TRANSFER'}<div class="text-xs text-slate-500">Deposit is the first night. Post it to the folio after check-in; collect the balance at the hotel.</div>{/if}
 				</div>
 				{#if web.billingName}<div class="sm:col-span-2"><div class="label">Billing name</div><div class="text-sm break-words">{web.billingName}</div></div>{/if}
 				{#if web.billingCompany}<div class="sm:col-span-2"><div class="label">Company</div><div class="text-sm break-words">{web.billingCompany}</div></div>{/if}

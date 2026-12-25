@@ -173,9 +173,11 @@ Configuration comes from the environment or `.env` in the app folder (`ENV_FILE=
 | --- | --- | --- |
 | `bash scripts/ops/migrate.sh` | Applies migrations, then re-encrypts guest ID numbers under the active key (exit 2 = some rows failed to decrypt) | `DATABASE_URL`, `PII_ENCRYPTION_KEY` |
 | `bash scripts/ops/bootstrap.sh --property-name <name> --slug <slug> --admin-email <email> […]` | First install of a real property (see above) — prints the one-time admin password once | `DATABASE_URL` |
-| `bash scripts/ops/seed.sh [--no-demo]` | Fresh DB only: demo hotel *Harbor House* (rooms, rates, taxes, catalog, staff logins) + 10 demo bookings; `--no-demo` = setup only. No-op if the property exists. Prints the generated passwords **once** unless `SEED_ADMIN_PASSWORD` / `SEED_STAFF_PASSWORD` are set | `DATABASE_URL`, `PII_ENCRYPTION_KEY` |
+| `bash scripts/ops/seed.sh [--no-demo \| --content]` | Fresh DB only: demo hotel *Harbor House* (rooms, rates, taxes, catalog, staff logins) + 10 demo bookings; `--no-demo` = setup only. No-op if the property exists, except `--content`, which fills the empty hotel page texts and photo galleries of an existing *Harbor House* with sample content. Prints the generated passwords **once** unless `SEED_ADMIN_PASSWORD` / `SEED_STAFF_PASSWORD` are set | `DATABASE_URL`, `PII_ENCRYPTION_KEY` |
 | `bash scripts/ops/seed-demo.sh --property <slug> [--operator <email>] [--count <1-50>]` | Adds demo bookings to an **existing** property: one stay per room in service (default 10); the first four arrive today and are checked in with folio charges. Goes through the real handlers and is audited under the operator (default: the property's first active Super admin). Refused if the property already has reservations | `DATABASE_URL`, `PII_ENCRYPTION_KEY` |
 | `bash scripts/ops/reset-operational-data.sh …` | The go-live reset below, plus a preflight dry run, a `pg_dump` backup and optional app stop/start hooks | `DATABASE_URL`, `pg_dump` 17+ |
+
+Hotel page photos are managed in Setup: JPEG, PNG or WebP (resized in the browser to 360 KB), 12 per gallery, public on the booking page.
 
 Production first install: `migrate.sh` → `bootstrap.sh`. Typical staging cycle: `migrate.sh` → `seed.sh` → test → `reset-operational-data.sh … --confirm <slug>` → `seed-demo.sh --property <slug>` → test again → reset before go-live.
 

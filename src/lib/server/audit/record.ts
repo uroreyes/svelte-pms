@@ -27,7 +27,9 @@ const PII_KEYS = new Set([
 	'password',
 	'temporaryPassword',
 	'currentPassword',
-	'newPassword'
+	'newPassword',
+	// Not PII: image bytes must never be logged.
+	'imageData'
 ]);
 const REDACTED = '[redacted]';
 
@@ -49,7 +51,7 @@ export function redact(value: unknown, depth = 0): unknown {
 }
 
 /** Most specific first: what the command acted on. */
-const ENTITY_KEYS = ['reservationId', 'folioId', 'itemId', 'paymentId', 'blockId', 'roomUnitId', 'mappingId', 'ratePlanId', 'roomTypeId', 'taxRuleId', 'catalogItemId', 'staffUserId'] as const;
+const ENTITY_KEYS = ['reservationId', 'folioId', 'itemId', 'paymentId', 'blockId', 'roomUnitId', 'mappingId', 'ratePlanId', 'photoId', 'roomTypeId', 'taxRuleId', 'catalogItemId', 'staffUserId'] as const;
 
 type Bag = Record<string, unknown>;
 const asBag = (v: unknown): Bag => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Bag) : {});

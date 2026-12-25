@@ -4,6 +4,7 @@
  *   POST → command (input from JSON body)
  */
 import { json, type RequestEvent, type RequestHandler } from '@sveltejs/kit';
+import type { z } from 'zod';
 import type { ApiResult, CommandContract, QueryContract } from '$lib/shared/cqrs/contract';
 import { getDb } from '../db';
 import { DomainError, toApiError } from './errors';
@@ -32,12 +33,12 @@ export function searchParamsToObject(params: URLSearchParams): Record<string, st
 	return out;
 }
 
-export async function readJsonBody(request: Request): Promise<unknown> {
+export async function readJsonBody(request: Request, maxBytes = MAX_BODY_BYTES): Promise<unknown> {
 	if (!request.headers.get('content-type')?.includes('application/json')) {
 		throw new DomainError('VALIDATION', 'Expected application/json body');
 	}
 	const text = await request.text();
-	if (text.length > MAX_BODY_BYTES) throw new DomainError('VALIDATION', 'Request body too large');
+	if (text.length > maxBytes) throw new DomainError('VALIDATION', 'Request body too large');
 	try {
 		return text ? JSON.parse(text) : {};
 	} catch {
@@ -68,9 +69,11 @@ export function staffQuery<C extends QueryContract>(contract: C, handler: QueryH
 		);
 }
 
-export function staffCommand<C extends CommandContract>(contract: C, handler: CommandHandler<C>): RequestHandler {
+export function staffCommand<C extends CommandContract>(contract: C, handler: CommandHandler<C>, opts?: { maxBodyBytes: number }): RequestHandler {
 	return (event) =>
-		respond(contract.name, async () => executeCommand(contract, handler, await readJsonBody(event.request), { db: getDb(), actor: event.locals.actor }));
+		respond(contract.name, async () =>
+			executeCommand(contract, handler, await readJsonBody(event.request, opts?.maxBodyBytes), { db: getDb(), actor: event.locals.actor })
+		);
 }
 
 export function staffCommandNoTx<C extends CommandContract>(contract: C, handler: NonTxCommandHandler<C>): RequestHandler {
@@ -90,6 +93,30 @@ export function publicQuery<C extends QueryContract>(contract: C, handler: Publi
 			guardRate(event, contract.name, opts.rate.limit, opts.rate.windowMs);
 			return executePublicQuery(contract, handler, searchParamsToObject(event.url.searchParams), { db: getDb() });
 		});
+}
+
+/** Public query whose result is served as raw bytes; errors keep the JSON shape. */
+export function publicFile<C extends QueryContract<z.ZodType, { contentType: string; bytes: Uint8Array }>>(
+	contract: C,
+	handler: PublicQueryHandler<C>,
+	opts: PublicOptions
+): RequestHandler {
+	return async (event) => {
+		try {
+			guardRate(event, contract.name, opts.rate.limit, opts.rate.windowMs);
+			const file = await executePublicQuery(contract, handler, searchParamsToObject(event.url.searchParams), { db: getDb() });
+			return new Response(new Uint8Array(file.bytes), {
+				headers: {
+					'content-type': file.contentType,
+					'x-content-type-options': 'nosniff',
+					'content-security-policy': "default-src 'none'; sandbox",
+					'cache-control': 'public, max-age=86400'
+				}
+			});
+		} catch (e) {
+			return respond(contract.name, () => Promise.reject(e));
+		}
+	};
 }
 
 export function publicCommand<C extends CommandContract>(contract: C, handler: PublicCommandHandler<C>, opts: PublicOptions): RequestHandler {

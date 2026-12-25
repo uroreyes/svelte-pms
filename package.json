@@ -19,7 +19,7 @@
 		"pii:reencrypt": "tsx scripts/reencrypt-id-documents.ts",
 		"ops:reset": "tsx scripts/reset-operational-data.ts",
 		"ops:bootstrap": "tsx scripts/bootstrap.ts",
-		"build:tools": "esbuild scripts/migrate.ts scripts/seed.ts scripts/night-audit.ts scripts/reencrypt-id-documents.ts scripts/reset-operational-data.ts scripts/seed-demo.ts scripts/bootstrap.ts --bundle --platform=node --format=esm --target=node22 --outdir=dist-tools --out-extension:.js=.mjs --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\"",
+		"build:tools": "esbuild scripts/migrate.ts scripts/seed.ts scripts/night-audit.ts scripts/reencrypt-id-documents.ts scripts/reset-operational-data.ts scripts/seed-demo.ts scripts/bootstrap.ts --bundle --platform=node --format=esm --target=node22 --outdir=dist-tools --out-extension:.js=.mjs --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\" && cp -r scripts/demo-photos dist-tools/",
 		"db:migrate:runtime": "tsx scripts/migrate.ts"
 	},
 	"devDependencies": {
@@ -40,5 +40,9 @@
 		"vite": "7.3.8",
 		"vitest": "3.2.7",
 		"zod": "4.6.7"
+	},
+	"dependencies": {
+		"@fontsource-variable/karla": "5.3.1",
+		"@fontsource-variable/newsreader": "5.3.1"
 	}
 }

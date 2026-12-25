@@ -78,16 +78,15 @@
 
 	{#if info && month}
 		{@const current = month}
-		<div class="flex justify-between">
-			<button type="button" class="btn-secondary" aria-label="Previous month" disabled={current <= info.today.slice(0, 7)} onclick={() => show(prevOf(current))}>‹</button>
-			<button type="button" class="btn-secondary" aria-label="Next month" disabled={`${nextOf(current)}-01` > addDays(info.today, CALENDAR_MAX_AHEAD_DAYS)} onclick={() => show(nextOf(current))}>›</button>
-		</div>
+		<div class="relative">
+			<button type="button" class="btn-secondary absolute top-0 left-0 h-8 w-8 justify-center p-0" aria-label="Previous month" disabled={current <= info.today.slice(0, 7)} onclick={() => show(prevOf(current))}>‹</button>
+			<button type="button" class="btn-secondary absolute top-0 right-0 h-8 w-8 justify-center p-0" aria-label="Next month" disabled={`${nextOf(current)}-01` > addDays(info.today, CALENDAR_MAX_AHEAD_DAYS)} onclick={() => show(nextOf(current))}>›</button>
 
 		<div class="grid gap-4 sm:grid-cols-2">
 			{#each [current, nextOf(current)] as m, i (m)}
 				{@const bounds = monthBounds(m)}
 				<div class={i === 1 ? 'hidden sm:block' : ''}>
-					<h2 class="mb-1 text-center text-sm font-semibold">{formatDate(bounds.from, { month: 'long', year: 'numeric' })}</h2>
+					<h2 class="mb-1 text-center text-sm leading-8 font-semibold">{formatDate(bounds.from, { month: 'long', year: 'numeric' })}</h2>
 					<div class="grid grid-cols-7 gap-0.5 text-center">
 						{#each DOW_SHORT as dow (dow)}<span class="text-xs text-slate-500" aria-hidden="true">{dow}</span>{/each}
 						{#each { length: dayOfWeek(bounds.from) } as _}<span></span>{/each}
@@ -95,7 +94,7 @@
 							{@const c = cell(date)}
 							<button
 								type="button"
-								class="flex min-h-12 min-w-0 flex-col items-center justify-center rounded-md text-sm disabled:cursor-not-allowed {c.selected
+								class="flex min-h-10 min-w-0 flex-col items-center justify-center rounded-md text-sm disabled:cursor-not-allowed {c.selected
 									? 'bg-brand-600 text-white'
 									: c.between
 										? 'bg-brand-100'
@@ -118,8 +117,9 @@
 				</div>
 			{/each}
 		</div>
+		</div>
 
-		<div class="flex flex-wrap items-center justify-between gap-2">
+		<div class="flex flex-wrap items-center justify-between gap-x-3">
 			<p class="text-sm font-medium" aria-live="polite">
 				{#if checkIn === null}
 					Select check-in
@@ -130,7 +130,7 @@
 				{/if}
 			</p>
 			{#if checkIn !== null}
-				<button type="button" class="btn-secondary" onclick={() => ([checkIn, checkOut] = [null, null])}>Clear dates</button>
+				<button type="button" class="min-h-8 px-1 text-sm text-brand-700 hover:underline" onclick={() => ([checkIn, checkOut] = [null, null])}>Clear dates</button>
 			{/if}
 		</div>
 		<p class="text-xs text-slate-500">Prices are the lowest nightly rate; taxes may apply.</p>

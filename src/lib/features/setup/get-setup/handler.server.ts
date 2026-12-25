@@ -1,19 +1,26 @@
 import { asc, desc, eq } from 'drizzle-orm';
-import { catalogItem, ratePlan, roomType, roomUnit, taxRule } from '$lib/server/db/schema';
+import { catalogItem, photo, ratePlan, roomType, roomUnit, taxRule } from '$lib/server/db/schema';
 import type { QueryHandler } from '$lib/server/cqrs/execute';
 import { loadProperty } from '$lib/server/domain/property';
 import type { ChargeCategory } from '$lib/shared/domain/enums';
 import type { GetSetup } from './contract';
 
 export const getSetup: QueryHandler<typeof GetSetup> = async (_input, { db, actor }) => {
-	const [p, types, units, catalog, plans, taxes] = await Promise.all([
+	const [p, types, units, catalog, plans, taxes, photos] = await Promise.all([
 		loadProperty(db, actor.propertyId),
 		db.select().from(roomType).where(eq(roomType.propertyId, actor.propertyId)).orderBy(asc(roomType.name)),
 		db.select().from(roomUnit).where(eq(roomUnit.propertyId, actor.propertyId)).orderBy(asc(roomUnit.roomNumber)),
 		db.select().from(catalogItem).where(eq(catalogItem.propertyId, actor.propertyId)).orderBy(asc(catalogItem.category), asc(catalogItem.name)),
 		db.select().from(ratePlan).where(eq(ratePlan.propertyId, actor.propertyId)).orderBy(desc(ratePlan.isDefault), asc(ratePlan.name)),
-		db.select().from(taxRule).where(eq(taxRule.propertyId, actor.propertyId)).orderBy(asc(taxRule.sortOrder), asc(taxRule.createdAt))
+		db.select().from(taxRule).where(eq(taxRule.propertyId, actor.propertyId)).orderBy(asc(taxRule.sortOrder), asc(taxRule.createdAt)),
+		// Never select photo.bytes here.
+		db
+			.select({ id: photo.id, alt: photo.alt, roomTypeId: photo.roomTypeId })
+			.from(photo)
+			.where(eq(photo.propertyId, actor.propertyId))
+			.orderBy(asc(photo.sortOrder), asc(photo.createdAt))
 	]);
+	const gallery = (roomTypeId: string | null) => photos.filter((ph) => ph.roomTypeId === roomTypeId).map(({ id, alt }) => ({ id, alt }));
 	return {
 		property: {
 			id: p.id,
@@ -23,7 +30,17 @@ export const getSetup: QueryHandler<typeof GetSetup> = async (_input, { db, acto
 			currency: p.currency,
 			timezone: p.timezone,
 			roomPostingMode: p.roomPostingMode,
-			bankTransferDetails: p.bankTransferDetails
+			bankTransferDetails: p.bankTransferDetails,
+			description: p.description,
+			facilities: p.facilities,
+			checkInTime: p.checkInTime,
+			checkOutTime: p.checkOutTime,
+			importantInfo: p.importantInfo,
+			childPolicy: p.childPolicy,
+			extraBedPolicy: p.extraBedPolicy,
+			petPolicy: p.petPolicy,
+			bookingTerms: p.bookingTerms,
+			photos: gallery(null)
 		},
 		roomTypes: types.map((t) => ({
 			id: t.id,
@@ -32,6 +49,10 @@ export const getSetup: QueryHandler<typeof GetSetup> = async (_input, { db, acto
 			baseOccupancy: t.baseOccupancy,
 			maxOccupancy: t.maxOccupancy,
 			amenities: t.amenities,
+			description: t.description,
+			bedType: t.bedType,
+			sizeSqm: t.sizeSqm,
+			photos: gallery(t.id),
 			units: units
 				.filter((u) => u.roomTypeId === t.id)
 				.map((u) => ({ id: u.id, roomNumber: u.roomNumber, floor: u.floor, housekeepingStatus: u.housekeepingStatus })),

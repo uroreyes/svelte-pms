@@ -99,5 +99,5 @@ export type BookingPaymentChoice = (typeof BOOKING_PAYMENT_CHOICES)[number];
 
 export const BOOKING_PAYMENT_LABEL: Record<BookingPaymentChoice, string> = {
 	PAY_AT_HOTEL: 'Pay at hotel',
-	BANK_TRANSFER: 'Bank transfer'
+	BANK_TRANSFER: 'Bank deposit'
 };

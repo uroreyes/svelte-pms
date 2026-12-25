@@ -1,0 +1,70 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { RequestEvent } from '@sveltejs/kit';
+import { z } from 'zod';
+import { query } from '$lib/shared/cqrs/contract';
+import { publicFile, readJsonBody } from './endpoint';
+import { notFound } from './errors';
+
+const post = (body: string, contentType = 'application/json') =>
+	new Request('http://test/api', { method: 'POST', headers: { 'content-type': contentType }, body });
+
+describe('readJsonBody', () => {
+	const big = JSON.stringify({ data: 'a'.repeat(300 * 1024) });
+
+	it('rejects a 300 KiB body by default', async () => {
+		await expect(readJsonBody(post(big))).rejects.toThrow('Request body too large');
+	});
+
+	it('accepts it when the route raises the limit', async () => {
+		await expect(readJsonBody(post(big), 500 * 1024)).resolves.toEqual(JSON.parse(big));
+	});
+
+	it('still rejects a non-JSON content type with a raised limit', async () => {
+		await expect(readJsonBody(post('{}', 'text/plain'), 500 * 1024)).rejects.toThrow('Expected application/json body');
+	});
+});
+
+describe('publicFile', () => {
+	const File = query<{ contentType: string; bytes: Uint8Array }>()({
+		name: 'test.file',
+		path: '/api/public/file',
+		input: z.object({ id: z.string() }),
+		permission: 'public'
+	});
+	const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0x00, 0x80]);
+	const route = publicFile(
+		File,
+		async ({ id }) => {
+			if (id !== 'known') throw notFound('Photo');
+			return { contentType: 'image/jpeg', bytes };
+		},
+		{ rate: { limit: 10, windowMs: 60_000 } }
+	);
+	const get = async (id: string) =>
+		route({ url: new URL(`http://test/api/public/file?id=${id}`), getClientAddress: () => '127.0.0.1' } as unknown as RequestEvent);
+
+	// getDb() only builds a lazy client; the fake handler never touches it, so nothing connects.
+	beforeAll(() => {
+		vi.stubEnv('DATABASE_URL', 'postgres://unused:unused@localhost:5432/unused');
+	});
+	afterAll(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it('serves the exact bytes with locked-down headers', async () => {
+		const res = await get('known');
+		expect(res.status).toBe(200);
+		expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
+		expect(res.headers.get('content-type')).toBe('image/jpeg');
+		expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+		expect(res.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
+		expect(res.headers.get('cache-control')).toBe('public, max-age=86400');
+	});
+
+	it('answers a domain error as uncached JSON', async () => {
+		const res = await get('other');
+		expect(res.status).toBe(404);
+		expect(res.headers.get('cache-control')).toBe('no-store');
+		expect(await res.json()).toEqual({ ok: false, error: { code: 'NOT_FOUND', message: 'Photo not found' } });
+	});
+});
