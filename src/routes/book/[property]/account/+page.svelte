@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { photoPath } from '$lib/shared/domain/photo';
 	import { onMount } from 'svelte';
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import { enhance } from '$app/forms';
@@ -183,5 +184,25 @@
 				<button class="btn-primary w-full" disabled={pending}>Create account</button>
 			</form>
 		</div>
+
+		{@const photo = data.hotel.photos[1] ?? data.hotel.photos[0]}
+		<!-- shortcut: static sample promo, shown to real guests; replace or remove before launch (make it editable in Setup if it changes often). -->
+		<aside aria-label="Sample promotion" class="grid overflow-hidden rounded bg-brand-700 text-white md:grid-cols-2">
+			<div class="space-y-3 p-6 sm:p-8">
+				<p class="inline-block rounded-sm border border-white/60 px-2 py-0.5 text-xs">Sample promo · not an active offer</p>
+				<h2 class="text-3xl leading-tight text-balance sm:text-4xl">Stay three nights by the harbor, breakfast on us</h2>
+				<p class="text-brand-100">A slower morning, included with longer stays at {data.hotel.property.name}.</p>
+				<a class="inline-flex min-h-11 items-center rounded-sm bg-white px-5 text-sm font-semibold text-brand-700 hover:bg-brand-50" href={appPath(`/book/${data.slug}#rooms`)}>See rooms</a>
+			</div>
+			{#if photo}
+				<img src={appPath(photoPath(data.slug, photo.id))} alt={photo.alt || data.hotel.property.name} class="h-48 w-full object-cover md:h-full md:max-h-80" />
+			{/if}
+		</aside>
+
+		<ul class="grid gap-4 border-t border-slate-200 pt-6 text-sm sm:grid-cols-3">
+			<li><p class="font-semibold">Your bookings in one place</p><p class="text-slate-600">Everything you book while logged in is listed in your account.</p></li>
+			<li><p class="font-semibold">Faster checkout</p><p class="text-slate-600">Your name and email are filled in for you.</p></li>
+			<li><p class="font-semibold">Rooms held while you finish</p><p class="text-slate-600">The countdown shows how long your selection is reserved.</p></li>
+		</ul>
 	{/if}
 </main>
