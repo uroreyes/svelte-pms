@@ -25,7 +25,13 @@ export interface AvailabilityOffer {
 }
 
 export interface AvailabilityView {
-	property: { name: string; currency: string; taxNotes: string[] };
+	property: {
+		name: string;
+		currency: string;
+		taxNotes: string[];
+		/** Null when the property has not set up bank transfer. */
+		bankTransferDetails: string | null;
+	};
 	checkIn: string;
 	checkOut: string;
 	nights: number;

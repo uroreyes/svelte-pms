@@ -3,6 +3,7 @@
  * Works in browser and in SvelteKit `load` (pass the `fetch` provided by Kit).
  */
 import { error } from '@sveltejs/kit';
+import { appPath } from '$lib/shared/paths';
 import type { ApiResult, CommandContract, InputOf, QueryContract, ResultOf } from './contract';
 
 type Fetch = typeof fetch;
@@ -42,7 +43,7 @@ export function toSearchParams(params: Record<string, unknown>): URLSearchParams
 }
 
 export function send<C extends CommandContract>(contract: C, input: InputOf<C>, f: Fetch = fetch): Promise<ApiResult<ResultOf<C>>> {
-	return request(f, contract.path, {
+	return request(f, appPath(contract.path), {
 		method: 'POST',
 		headers: { 'content-type': 'application/json', accept: 'application/json' },
 		body: JSON.stringify(input)
@@ -51,7 +52,8 @@ export function send<C extends CommandContract>(contract: C, input: InputOf<C>, 
 
 export function ask<Q extends QueryContract>(contract: Q, params: InputOf<Q>, f: Fetch = fetch): Promise<ApiResult<ResultOf<Q>>> {
 	const qs = toSearchParams((params ?? {}) as Record<string, unknown>).toString();
-	return request(f, qs ? `${contract.path}?${qs}` : contract.path, {
+	const url = appPath(contract.path);
+	return request(f, qs ? `${url}?${qs}` : url, {
 		method: 'GET',
 		headers: { accept: 'application/json' }
 	});

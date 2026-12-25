@@ -2,6 +2,7 @@
 	/** Module-level UI: renders audit events (used by the full log and a reservation's history). */
 	import { auditLabel } from '$lib/shared/domain/audit-labels';
 	import { formatDateTime } from '$lib/shared/domain/dates';
+	import { appPath } from '$lib/shared/paths';
 	import type { AuditEventView } from './get-audit-log/contract';
 
 	let { events, timezone, showReservation = true }: { events: AuditEventView[]; timezone: string; showReservation?: boolean } = $props();
@@ -28,7 +29,7 @@
 					<td class="text-xs whitespace-nowrap">{e.actorLabel}</td>
 					<td class="text-sm whitespace-nowrap {e.command === 'auth.loginFailed' ? 'text-rose-700' : ''}">{auditLabel(e.command)}</td>
 					{#if showReservation}
-						<td class="text-xs">{#if e.reservationId}<a class="font-mono text-brand-700 hover:underline" href="/reservations/{e.reservationId}">{e.confirmationCode}</a>{:else}—{/if}</td>
+						<td class="text-xs">{#if e.reservationId}<a class="font-mono text-brand-700 hover:underline" href={appPath(`/reservations/${e.reservationId}`)}>{e.confirmationCode}</a>{:else}—{/if}</td>
 					{/if}
 					<td class="max-w-xl text-xs break-words text-slate-600">
 						{summary(e.input)}

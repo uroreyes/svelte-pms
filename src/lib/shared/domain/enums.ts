@@ -92,3 +92,12 @@ export type TaxScope = (typeof TAX_SCOPES)[number];
 
 export const RATE_ADJUSTMENTS = ['NONE', 'PERCENT', 'FIXED'] as const;
 export type RateAdjustment = (typeof RATE_ADJUSTMENTS)[number];
+
+/** How an online guest settles the booking. */
+export const BOOKING_PAYMENT_CHOICES = ['PAY_AT_HOTEL', 'BANK_TRANSFER'] as const;
+export type BookingPaymentChoice = (typeof BOOKING_PAYMENT_CHOICES)[number];
+
+export const BOOKING_PAYMENT_LABEL: Record<BookingPaymentChoice, string> = {
+	PAY_AT_HOTEL: 'Pay at hotel',
+	BANK_TRANSFER: 'Bank transfer'
+};

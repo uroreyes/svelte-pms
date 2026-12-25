@@ -12,6 +12,8 @@ export const UpdatePropertySettings = command<{ propertyId: string }>()({
 		address: z.string().trim().max(300),
 		currency: currencyCode,
 		timezone: ianaTimezone,
-		roomPostingMode: z.enum(ROOM_POSTING_MODES)
+		roomPostingMode: z.enum(ROOM_POSTING_MODES),
+		/** Omitted = keep, '' = clear (hides bank transfer on the booking page). */
+		bankTransferDetails: z.string().trim().max(500).optional()
 	})
 });

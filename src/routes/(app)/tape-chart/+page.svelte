@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { appPath } from '$lib/shared/paths';
 	import { addDays, formatDate } from '$lib/shared/domain/dates';
 	import { can } from '$lib/shared/domain/permissions';
 	import PageHeader from '$lib/shared/ui/PageHeader.svelte';
@@ -34,7 +35,7 @@
 		<button class="btn-secondary" onclick={() => nav(addDays(chart.start, 1))} aria-label="Next day">›</button>
 		<button class="btn-secondary" onclick={() => nav(addDays(chart.start, chart.days))} aria-label="Next period">»</button>
 		{#if canManage}<button class="btn-secondary" onclick={() => (showBlock = !showBlock)}>Room closure</button>{/if}
-		{#if canReserve}<a class="btn-primary" href="/reservations?new=1">+ Reservation</a>{/if}
+		{#if canReserve}<a class="btn-primary" href={appPath('/reservations?new=1')}>+ Reservation</a>{/if}
 	{/snippet}
 </PageHeader>
 

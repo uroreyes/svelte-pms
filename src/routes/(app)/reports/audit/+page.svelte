@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { auditLabel } from '$lib/shared/domain/audit-labels';
+	import { appPath } from '$lib/shared/paths';
 	import PageHeader from '$lib/shared/ui/PageHeader.svelte';
 	import AuditTrail from '$lib/features/audit/AuditTrail.svelte';
 
@@ -35,7 +36,7 @@
 	<input class="input w-auto" type="date" bind:value={f.from} aria-label="From" />
 	<input class="input w-auto" type="date" bind:value={f.to} aria-label="To" />
 	<button class="btn-secondary">Filter</button>
-	{#if data.filters.before}<a class="btn-secondary" href="/reports/audit">Newest</a>{/if}
+	{#if data.filters.before}<a class="btn-secondary" href={appPath('/reports/audit')}>Newest</a>{/if}
 </form>
 
 <section class="card">

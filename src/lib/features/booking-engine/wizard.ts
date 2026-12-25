@@ -1,0 +1,165 @@
+/** Booking wizard state shared by the /book pages. Holds guest PII: sessionStorage only, never localStorage, cookies or URLs. */
+import { z } from 'zod';
+import type { ApiError } from '$lib/shared/cqrs/contract';
+import { isIsoDate } from '$lib/shared/domain/dates';
+import { BOOKING_PAYMENT_CHOICES, type BookingPaymentChoice } from '$lib/shared/domain/enums';
+import type { CreatedBooking } from './create-booking/contract';
+import type { AvailabilityOffer } from './search-availability/contract';
+
+export type Step = 'dates' | 'rooms' | 'review' | 'billing' | 'payment';
+
+export interface CartEntry {
+	roomTypeId: string;
+	ratePlanId: string | null;
+}
+
+export interface Draft {
+	checkIn: string | null;
+	checkOut: string | null;
+	/** Party per room. */
+	adults: number;
+	children: number;
+	rooms: CartEntry[];
+	guest: { firstName: string; lastName: string; email: string; phone: string };
+	notes: string;
+	billing: { name: string; company: string; address: string; taxId: string };
+	paymentChoice: BookingPaymentChoice;
+	/** One-shot message shown on the rooms page. */
+	notice: string;
+}
+
+export interface DoneRecord {
+	booking: CreatedBooking;
+	checkIn: string;
+	checkOut: string;
+	nights: number;
+	currency: string;
+	rooms: { name: string; planName: string }[];
+	guestName: string;
+	paymentChoice: BookingPaymentChoice;
+	bankTransferDetails: string | null;
+}
+
+const MAX_ROOMS = 5;
+
+const text = z.string().catch('');
+const date = z.string().refine(isIsoDate).nullable().catch(null);
+const guest = z.object({ firstName: text, lastName: text, email: text, phone: text });
+const billing = z.object({ name: text, company: text, address: text, taxId: text });
+
+/** Every field falls back on its own, so one bad value never loses the rest of the draft. */
+const draftSchema = z.object({
+	checkIn: date,
+	checkOut: date,
+	adults: z.number().int().min(1).max(20).catch(2),
+	children: z.number().int().min(0).max(20).catch(0),
+	rooms: z.array(z.object({ roomTypeId: z.string(), ratePlanId: z.string().nullable() })).catch(() => []),
+	guest: guest.catch(() => guest.parse({})),
+	notes: text,
+	billing: billing.catch(() => billing.parse({})),
+	paymentChoice: z.enum(BOOKING_PAYMENT_CHOICES).catch('PAY_AT_HOTEL'),
+	notice: text
+});
+
+export function emptyDraft(): Draft {
+	return draftSchema.parse({});
+}
+
+export function parseDraft(raw: string | null): Draft {
+	try {
+		return draftSchema.parse(JSON.parse(raw ?? '{}'));
+	} catch {
+		return emptyDraft();
+	}
+}
+
+/** Used only while sessionStorage is blocked or full. */
+const memory = new Map<string, string>();
+
+function read(key: string): string | null {
+	const held = memory.get(key);
+	if (held !== undefined) return held;
+	try {
+		return sessionStorage.getItem(key);
+	} catch {
+		return null;
+	}
+}
+
+function write(key: string, value: string): void {
+	try {
+		sessionStorage.setItem(key, value);
+		memory.delete(key);
+	} catch {
+		memory.set(key, value);
+	}
+}
+
+const draftKey = (slug: string) => `pms.booking.${slug}`;
+const doneKey = (slug: string) => `pms.booking.${slug}.done`;
+
+export function loadDraft(slug: string): Draft {
+	return parseDraft(read(draftKey(slug)));
+}
+
+export function saveDraft(slug: string, draft: Draft): void {
+	write(draftKey(slug), JSON.stringify(draft));
+}
+
+export function clearDraft(slug: string): void {
+	memory.delete(draftKey(slug));
+	try {
+		sessionStorage.removeItem(draftKey(slug));
+	} catch {
+		// storage blocked: the draft was only in memory
+	}
+}
+
+export function loadDone(slug: string): DoneRecord | null {
+	try {
+		return JSON.parse(read(doneKey(slug)) ?? 'null') as DoneRecord | null;
+	} catch {
+		return null;
+	}
+}
+
+export function saveDone(slug: string, record: DoneRecord): void {
+	write(doneKey(slug), JSON.stringify(record));
+}
+
+/** First earlier step that still lacks data, or null when `step` may open. */
+export function missingStep(draft: Draft, step: Step): Step | null {
+	if (step === 'dates') return null;
+	if (!draft.checkIn || !draft.checkOut || draft.checkOut <= draft.checkIn) return 'dates';
+	if (step === 'rooms') return null;
+	if (draft.rooms.length === 0) return 'rooms';
+	if (step !== 'payment') return null;
+	const required = [draft.guest.firstName, draft.guest.lastName, draft.guest.email, draft.billing.name, draft.billing.address];
+	return required.every((v) => v.trim()) ? null : 'billing';
+}
+
+/** Base-less path: wrap in `appPath()` before navigating. */
+export function stepPath(slug: string, step: Step | 'done'): string {
+	return step === 'dates' ? `/book/${slug}` : `/book/${slug}/${step}`;
+}
+
+/** Match the cart against fresh offers, dropping what can no longer be booked. */
+export function resolveCart(rooms: CartEntry[], offers: AvailabilityOffer[]): { kept: AvailabilityOffer[]; dropped: number } {
+	const kept: AvailabilityOffer[] = [];
+	for (const entry of rooms) {
+		const offer = offers.find((o) => o.roomTypeId === entry.roomTypeId && o.ratePlanId === entry.ratePlanId);
+		if (!offer?.bookable || kept.length >= MAX_ROOMS) continue;
+		if (kept.filter((k) => k.roomTypeId === offer.roomTypeId).length < offer.maxRooms) kept.push(offer);
+	}
+	return { kept, dropped: rooms.length - kept.length };
+}
+
+export function cartTotal(offers: AvailabilityOffer[]): number {
+	return offers.reduce((sum, o) => sum + o.quote.totalCents, 0);
+}
+
+/** Inventory conflicts carry `details.reason`; a stale total carries `details.totalCents`. */
+export function isSoldOut(error: ApiError): boolean {
+	const details = error.details as { reason?: unknown } | null | undefined;
+	return error.code === 'CONFLICT' && typeof details?.reason === 'string';
+}

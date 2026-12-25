@@ -190,6 +190,20 @@ RECOMMENDATION: A — no unauthenticated window; the password never travels as a
 CONSEQUENCE: Fresh databases stay empty until someone with shell access bootstraps. A mistyped re-run can't silently create a second hotel. Slug/email races are classified from the unique constraint name (LOCK TABLE property only serialises bootstrap vs bootstrap).
 ```
 
+## Sub-path deployment (2026-11-17)
+
+```text
+DECISION: Sub-path deployment via build-time BASE_PATH
+STATUS: accepted
+CONTEXT: Staging shares the host app.flowstackdigital.xyz with other apps (Magento, WordPress, PHP) and is served at /svelte-pms behind the host nginx; local dev and the Docker stack must stay at root with no configuration.
+OPTIONS:
+  A. Subdomain — clean origin isolation, needs DNS + certificate per app (declined by the owner for staging)
+  B. Sub-path with kit.paths.base from BASE_PATH (build-time), paths.relative=false, one seam src/lib/shared/paths.ts (appPath/routePath), cookie Path=base
+  C. Proxy strips the prefix and rewrites HTML/redirects — no app change, breaks absolute URLs, cookies and client-side fetches
+RECOMMENDATION: B — the framework owns the prefix; one validated value, one module that applies it.
+CONSEQUENCE: Easier: same code runs at root or under any prefix; a guard test (paths.guard.test.ts) fails on root-absolute URL literals. Harder: the base is baked into the build (one build per prefix); every new link/redirect/fetch must go through appPath(). SECURITY: under a sub-path the PMS shares its origin with every sibling app on the host. An XSS in any of them can call the PMS API with a signed-in staff member's session; the Path-scoped cookie only keeps the token away from sibling backends and is NOT a security boundary. Accepted for staging (demo data only); production must run on its own origin (subdomain) — re-review before any real guest data.
+```
+
 ## Known gaps / next steps
 - OTA adapters are a generic signed-JSON push; real Booking.com/Agoda/Expedia APIs need partner credentials.
 - Receipt "PDF" = print-optimised page (browser *Save as PDF*).

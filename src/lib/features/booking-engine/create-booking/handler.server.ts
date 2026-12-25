@@ -23,6 +23,7 @@ async function bookingCode(tx: Tx): Promise<string> {
 export const createBooking: PublicCommandHandler<typeof CreateBooking> = async ({ property, rooms, guest: g, ...input }, { db, now }) => {
 	const p = await loadPropertyBySlug(db, property);
 	if (input.checkIn < businessDate(p, now)) throw invalid('Check-in cannot be in the past');
+	if (input.paymentChoice === 'BANK_TRANSFER' && !p.bankTransferDetails.trim()) throw invalid('Bank transfer is not available for this property');
 
 	const [guestRow] = await db
 		.insert(guest)
@@ -30,7 +31,17 @@ export const createBooking: PublicCommandHandler<typeof CreateBooking> = async (
 		.returning({ id: guest.id });
 	const [b] = await db
 		.insert(booking)
-		.values({ propertyId: p.id, confirmationCode: await bookingCode(db), guestId: guestRow!.id, source: 'DIRECT' })
+		.values({
+			propertyId: p.id,
+			confirmationCode: await bookingCode(db),
+			guestId: guestRow!.id,
+			source: 'DIRECT',
+			paymentChoice: input.paymentChoice,
+			billingName: input.billingName ?? null,
+			billingCompany: input.billingCompany ?? null,
+			billingAddress: input.billingAddress ?? null,
+			billingTaxId: input.billingTaxId ?? null
+		})
 		.returning();
 
 	const ordered = rooms.map((r, i) => ({ ...r, i })).sort((a, b2) => a.roomTypeId.localeCompare(b2.roomTypeId) || a.i - b2.i);

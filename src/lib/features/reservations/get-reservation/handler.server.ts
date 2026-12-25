@@ -59,8 +59,19 @@ export const getReservation: QueryHandler<typeof GetReservation> = async ({ rese
 	const plans = await plansForTypes(db, actor.propertyId, types);
 	const currentPlan = (plans.get(r.roomTypeId) ?? []).find((pl) => pl.id === r.ratePlanId) ?? (r.ratePlanId ? (await db.select().from(ratePlan).where(eq(ratePlan.id, r.ratePlanId)))[0] : undefined);
 	let bookingView: ReservationDetailView['reservation']['booking'] = null;
+	let webBooking: ReservationDetailView['reservation']['webBooking'] = null;
 	if (r.bookingId) {
-		const [b] = await db.select().from(booking).where(eq(booking.id, r.bookingId));
+		const [b] = await db.select().from(booking).where(and(eq(booking.id, r.bookingId), eq(booking.propertyId, actor.propertyId)));
+		if (b) {
+			webBooking = {
+				code: b.confirmationCode,
+				paymentChoice: b.paymentChoice,
+				billingName: b.billingName,
+				billingCompany: b.billingCompany,
+				billingAddress: b.billingAddress,
+				billingTaxId: b.billingTaxId
+			};
+		}
 		const siblings = await db
 			.select({ id: reservation.id, confirmationCode: reservation.confirmationCode, status: reservation.status, roomTypeName: roomType.name })
 			.from(reservation)
@@ -120,6 +131,7 @@ export const getReservation: QueryHandler<typeof GetReservation> = async ({ rese
 			roomType: { id: r.roomTypeId, name: row.typeName },
 			ratePlan: { id: r.ratePlanId, name: currentPlan?.name ?? 'Standard rate', refundable: currentPlan?.refundable ?? true, breakfastIncluded: currentPlan?.breakfastIncluded ?? false },
 			booking: bookingView,
+			webBooking,
 			room: unit ? { id: unit.id, roomNumber: unit.roomNumber, housekeepingStatus: unit.housekeepingStatus } : null
 		},
 		guest: {

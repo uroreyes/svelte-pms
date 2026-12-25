@@ -36,7 +36,17 @@ export function assertOpen(f: FolioRow): void {
 
 export async function openFolio(
 	tx: Tx,
-	input: { propertyId: string; reservationId: string; label: string; payerName: string; isPrimary: boolean; receivesRoomCharges: boolean }
+	input: {
+		propertyId: string;
+		reservationId: string;
+		label: string;
+		payerName: string;
+		isPrimary: boolean;
+		receivesRoomCharges: boolean;
+		companyName?: string | null;
+		taxId?: string | null;
+		billingAddress?: string | null;
+	}
 ): Promise<string> {
 	const [row] = await tx.insert(folio).values(input).returning({ id: folio.id });
 	return row!.id;

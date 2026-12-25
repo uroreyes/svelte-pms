@@ -1,0 +1,61 @@
+# Reference systemd unit for running the PMS without Docker. Example only - no secrets.
+# Install as /etc/systemd/system/svelte-pms.service; the name matches the README
+# APP_STOP_CMD="sudo systemctl stop svelte-pms".
+#
+# Expected in .env (EnvironmentFile overrides Environment=):
+#   HOST=127.0.0.1
+#   PORT=3010
+#   ORIGIN=https://app.flowstackdigital.xyz
+#   ADDRESS_HEADER=X-Real-IP
+#   DATABASE_URL=...
+#   CHANNEL_WEBHOOK_SECRET=...
+#   PII_ENCRYPTION_KEY=...
+#   PII_ENCRYPTION_PREVIOUS_KEYS=...
+#
+# - The EnvironmentFile holds secrets (DATABASE_URL, CHANNEL_WEBHOOK_SECRET, PII_ENCRYPTION_KEY):
+#   mode 640, owned by the deploy user, group svelte-pms.
+# - The app writes nothing to disk, so ProtectSystem=strict needs no ReadWritePaths.
+# - ExecStart uses a private Node 22 install under /opt/svelte-pms (deliberate deviation from
+#   a distro node path).
+# - ORIGIN is scheme + host only: no path, no trailing slash, never the sub-path.
+# - XFF_DEPTH has no effect while ADDRESS_HEADER=X-Real-IP.
+# - Alternative to ORIGIN (only when ORIGIN is unset):
+#     PROTOCOL_HEADER=X-Forwarded-Proto
+#     HOST_HEADER=X-Forwarded-Host
+# - BASE_PATH is build-time (`BASE_PATH=/svelte-pms npm run build`) and is not read at run time.
+# - With ADDRESS_HEADER set, requests that bypass nginx must send X-Real-IP (adapter-node
+#   rejects them otherwise); /svelte-pms/healthz works either way.
+
+[Unit]
+Description=Hotel PMS (SvelteKit, adapter-node)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Dedicated unprivileged user (placeholder - adjust to your host).
+User=svelte-pms
+Group=svelte-pms
+WorkingDirectory=/var/www/app.flowstackdigital.xyz/svelte-pms
+EnvironmentFile=/var/www/app.flowstackdigital.xyz/svelte-pms/.env
+Environment=NODE_ENV=production
+# Node 22+ (private install, placeholder path). No node_modules needed - server deps are bundled.
+ExecStart=/opt/svelte-pms/node/bin/node build/index.js
+Restart=always
+RestartSec=3
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictNamespaces=true
+
+[Install]
+WantedBy=multi-user.target

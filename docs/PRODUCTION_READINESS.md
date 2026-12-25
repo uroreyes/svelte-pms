@@ -78,6 +78,8 @@ and the session cookie isn't marked `Secure` (it follows the request protocol).
 
 **Done when.** `curl -I http://host` → 301 to https · the login cookie has the `Secure` flag · SSL Labs grade ≥ A.
 
+**Staging note (2026-11-17).** Staging (`https://app.flowstackdigital.xyz/svelte-pms`, no Docker) terminates TLS in the host nginx (certbot cert, 80 → 301 https) and the login cookie is `Path=/svelte-pms; HttpOnly; Secure` (verified live). The Docker nginx (`docker/nginx/default.conf`) is still HTTP-only, so the item stays open for Docker deployments.
+
 ---
 
 ### PR-02 · Demo seed runs on every boot + default credentials
@@ -144,6 +146,8 @@ and a departed employee keeps access until someone edits the DB.
 4. Optional: WAL archiving for point-in-time recovery.
 
 **Done when.** A nightly dump appears and is copied off-host · a restore into a scratch DB passes a smoke check (row counts, folio totals match).
+
+**Staging note (2026-11-17).** Staging only: `/opt/svelte-pms/backup.sh` via `/etc/cron.d/svelte-pms-backup` (02:30 UTC) writes `pg_dump -Fc` + a copy of the `.env` (PII key) to `/var/backups/svelte-pms` (root, 0700, 14-day retention). Not copied off-host, no tested restore → item stays open.
 
 ---
 
@@ -428,6 +432,8 @@ store `last4` separately for display · a migration encrypts existing rows · ke
 a manual "erase guest" command for data-subject requests (anonymises the guest row; ledger rows stay immutable and reference the anonymised guest).
 
 **Done when.** Guests older than the policy show "Anonymised" · the folio totals still reconcile · the erasure is recorded in the audit log.
+
+**Added 2026-12-24.** Scope also covers `booking.billing_name`, `billing_company`, `billing_address`, `billing_tax_id` (online booking), and the folio fields they prefill at check-in.
 
 ---
 

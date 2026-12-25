@@ -7,12 +7,14 @@ import { hashPassword, verifyPassword } from '$lib/server/auth/password';
 import { createSession, revokeSession, SESSION_COOKIE, SESSION_TTL_MS } from '$lib/server/auth/session';
 import { rateLimit } from '$lib/server/security/rate-limit';
 import { recordAuthEvent } from '$lib/server/audit/record';
+import { appBase, appPath } from '$lib/shared/paths';
+import { cookiePath } from '$lib/shared/domain/base-path';
 
 // Used to equalise timing when the email is unknown.
 const dummyHash = hashPassword('timing-equaliser-not-a-real-password');
 
 export const load: PageServerLoad = ({ locals }) => {
-	if (locals.actor) redirect(303, '/');
+	if (locals.actor) redirect(303, appPath('/'));
 };
 
 export const actions: Actions = {
@@ -52,12 +54,12 @@ export const actions: Actions = {
 		});
 
 		cookies.set(SESSION_COOKIE, token, {
-			path: '/',
+			path: cookiePath(appBase()),
 			httpOnly: true,
 			sameSite: 'lax',
 			secure: url.protocol === 'https:',
 			maxAge: Math.floor(SESSION_TTL_MS / 1000)
 		});
-		redirect(303, user.mustChangePassword ? '/account/password' : '/');
+		redirect(303, appPath(user.mustChangePassword ? '/account/password' : '/'));
 	}
 };

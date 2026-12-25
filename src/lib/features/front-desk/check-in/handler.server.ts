@@ -1,7 +1,7 @@
 import { loadTaxRules } from '$lib/server/domain/taxes';
 import { and, eq, ne } from 'drizzle-orm';
 import { nightsOf } from '$lib/shared/domain/dates';
-import { guest, reservation } from '$lib/server/db/schema';
+import { booking, guest, reservation } from '$lib/server/db/schema';
 import type { CommandHandler } from '$lib/server/cqrs/execute';
 import { conflict, invalid } from '$lib/server/cqrs/errors';
 import { lockReservationFolios, openFolio, postRoomNights } from '$lib/server/domain/folio';
@@ -56,11 +56,22 @@ export function makeCheckIn(keyring: () => PiiKeyring): CommandHandler<typeof Ch
 			.where(eq(guest.id, res.guestId))
 			.returning({ firstName: guest.firstName, lastName: guest.lastName });
 
+		// Online bookings carry the payer's billing details; every room of the booking gets the same prefill.
+		const [billing] = res.bookingId
+			? await db
+					.select({ name: booking.billingName, company: booking.billingCompany, address: booking.billingAddress, taxId: booking.billingTaxId })
+					.from(booking)
+					.where(and(eq(booking.id, res.bookingId), eq(booking.propertyId, actor.propertyId)))
+			: [];
+
 		const folioId = await openFolio(db, {
 			propertyId: p.id,
 			reservationId: res.id,
 			label: 'Guest',
-			payerName: `${g!.firstName} ${g!.lastName}`,
+			payerName: billing?.name || `${g!.firstName} ${g!.lastName}`,
+			companyName: billing?.company,
+			taxId: billing?.taxId,
+			billingAddress: billing?.address,
 			isPrimary: true,
 			receivesRoomCharges: true
 		});

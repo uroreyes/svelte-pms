@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import ChangePasswordForm from '$lib/features/account/change-password/ChangePasswordForm.svelte';
+	import { appPath } from '$lib/shared/paths';
 	import { homePath } from '$lib/shared/ui/nav';
 	import PageHeader from '$lib/shared/ui/PageHeader.svelte';
 
@@ -16,4 +17,4 @@
 	</div>
 {/if}
 
-<ChangePasswordForm onsuccess={() => goto(homePath(data.actor.permissions) ?? '/')} />
+<ChangePasswordForm onsuccess={() => goto(appPath(homePath(data.actor.permissions) ?? '/'))} />

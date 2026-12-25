@@ -17,7 +17,8 @@
 			address: prop.address,
 			currency: prop.currency,
 			timezone: prop.timezone,
-			roomPostingMode: prop.roomPostingMode as RoomPostingMode
+			roomPostingMode: prop.roomPostingMode as RoomPostingMode,
+			bankTransferDetails: prop.bankTransferDetails
 		}));
 	}
 </script>
@@ -32,6 +33,11 @@
 		<div>
 			<label class="label" for="p-pm">Room charge posting</label>
 			<select id="p-pm" class="input" bind:value={prop.roomPostingMode}>{#each ROOM_POSTING_MODES as m (m)}<option value={m}>{m === 'UPFRONT' ? 'Whole stay at check-in' : 'Nightly (night audit)'}</option>{/each}</select>
+		</div>
+		<div class="sm:col-span-2">
+			<label class="label" for="p-bt">Bank transfer details</label>
+			<textarea id="p-bt" class="input" rows="4" maxlength="500" aria-describedby="p-bt-hint" bind:value={prop.bankTransferDetails}></textarea>
+			<p id="p-bt-hint" class="mt-1 text-xs text-slate-500">Shown to anyone using the public booking page. Leave empty to hide bank transfer.</p>
 		</div>
 		<div class="sm:col-span-2"><ErrorNote error={save.error} /></div>
 		<div class="flex items-center gap-3 sm:col-span-2">

@@ -3,6 +3,7 @@
 	import { formatDateTime } from '$lib/shared/domain/dates';
 	import { formatMoney } from '$lib/shared/domain/money';
 	import { can } from '$lib/shared/domain/permissions';
+	import { appPath } from '$lib/shared/paths';
 	import PageHeader from '$lib/shared/ui/PageHeader.svelte';
 
 	let { data } = $props();
@@ -18,7 +19,7 @@
 		if (filters.staff) qs.set('staff', filters.staff);
 		goto(`?${qs}`);
 	}
-	const exportHref = (dataset: string) => `/api/reports/export?dataset=${dataset}&from=${r.from}&to=${r.to}`;
+	const exportHref = (dataset: string) => appPath(`/api/reports/export?dataset=${dataset}&from=${r.from}&to=${r.to}`);
 </script>
 
 <svelte:head><title>Reports</title></svelte:head>
@@ -53,7 +54,7 @@
 				{#each r.lines as l (l.paymentId)}
 					<tr>
 						<td class="whitespace-nowrap">{formatDateTime(l.paidAt, r.timezone)}</td>
-						<td><a class="text-brand-700 hover:underline" href="/reservations/{l.reservationId}">{l.confirmationCode}</a> <span class="text-xs text-slate-500">{l.guestName}</span></td>
+						<td><a class="text-brand-700 hover:underline" href={appPath(`/reservations/${l.reservationId}`)}>{l.confirmationCode}</a> <span class="text-xs text-slate-500">{l.guestName}</span></td>
 						<td class="text-xs">{l.folioLabel}{l.invoiceNumber ? ` · ${l.invoiceNumber}` : ''}</td>
 						<td class="text-xs">{l.kind}</td>
 						<td class="text-xs">{l.method}</td>

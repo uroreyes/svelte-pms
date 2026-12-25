@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { DOW_SHORT } from '$lib/shared/domain/dates';
+	import { appPath } from '$lib/shared/paths';
 	import type { TapeBar, TapeChartView } from './contract';
 
 	let { view }: { view: TapeChartView } = $props();
@@ -19,7 +20,7 @@
 	function newHref(roomTypeId: string, date: string, roomUnitId?: string) {
 		const qs = new URLSearchParams({ new: '1', roomTypeId, checkIn: date });
 		if (roomUnitId) qs.set('roomUnitId', roomUnitId);
-		return `/reservations?${qs}`;
+		return appPath(`/reservations?${qs}`);
 	}
 </script>
 
@@ -27,7 +28,7 @@
 	{@const style = `grid-column: ${b.startCol + 2} / span ${b.span}; grid-row: 1`}
 	{#if b.kind === 'reservation'}
 		<a
-			href="/reservations/{b.id}"
+			href={appPath(`/reservations/${b.id}`)}
 			{style}
 			title="{b.label} · {b.checkIn} → {b.checkOut} · {b.status}{b.overbooked ? ' · OVERBOOKED' : ''}"
 			class="z-10 mx-0.5 my-1 truncate rounded px-2 py-1 text-xs font-medium text-white shadow-sm {barColor[b.status]}

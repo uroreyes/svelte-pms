@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { STAFF_ROLE_LABEL } from '$lib/shared/domain/enums';
+	import { appPath, routePath } from '$lib/shared/paths';
 	import { visibleNav } from '$lib/shared/ui/nav';
 	let { data, children } = $props();
 
 	const visible = $derived(data.actor.mustChangePassword ? [] : visibleNav(data.actor.permissions));
-	const active = (href: string) => (href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href));
+	const current = $derived(routePath(page.url.pathname));
+	const active = (href: string) => (href === '/' ? current === '/' : current.startsWith(href));
 </script>
 
 <div class="min-h-screen">
@@ -14,15 +16,15 @@
 			<nav class="nav-scroll flex min-w-0 flex-1 overflow-x-auto text-sm" aria-label="Main">
 				{#each visible as item (item.href)}
 					<a
-						href={item.href}
+						href={appPath(item.href)}
 						class="border-b-2 px-2.5 py-3 whitespace-nowrap {active(item.href) ? 'border-brand-500 text-white' : 'border-transparent text-slate-300 hover:text-white'}"
 						aria-current={active(item.href) ? 'page' : undefined}>{item.label}</a
 					>
 				{/each}
 			</nav>
 			<div class="flex shrink-0 items-center gap-3 text-xs text-slate-300">
-				<a href="/account/password" class="whitespace-nowrap hover:text-white" title="Change password · {data.actor.name} · {STAFF_ROLE_LABEL[data.actor.role]} · {data.property.name}">{data.actor.name}</a>
-				<form method="POST" action="/logout"><button class="rounded border border-slate-600 px-2 py-1 whitespace-nowrap hover:bg-slate-800">Sign out</button></form>
+				<a href={appPath('/account/password')} class="whitespace-nowrap hover:text-white" title="Change password · {data.actor.name} · {STAFF_ROLE_LABEL[data.actor.role]} · {data.property.name}">{data.actor.name}</a>
+				<form method="POST" action={appPath('/logout')}><button class="rounded border border-slate-600 px-2 py-1 whitespace-nowrap hover:bg-slate-800">Sign out</button></form>
 			</div>
 		</div>
 	</header>

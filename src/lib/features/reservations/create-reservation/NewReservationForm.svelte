@@ -4,6 +4,7 @@
 	import type { ApiError } from '$lib/shared/cqrs/contract';
 	import { addDays } from '$lib/shared/domain/dates';
 	import { formatMoney } from '$lib/shared/domain/money';
+	import { appPath } from '$lib/shared/paths';
 	import { createAction } from '$lib/shared/ui/action.svelte';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	// Consumes the booking-engine read model over HTTP (CQRS: queries are reusable by any client).
@@ -54,7 +55,7 @@
 			notes: notes || undefined,
 			roomUnitId: chosen.roomTypeId === initial.roomTypeId ? initial.roomUnitId : undefined
 		});
-		if (result) await goto(`/reservations/${result.reservationId}`);
+		if (result) await goto(appPath(`/reservations/${result.reservationId}`));
 	}
 
 	$effect(() => {

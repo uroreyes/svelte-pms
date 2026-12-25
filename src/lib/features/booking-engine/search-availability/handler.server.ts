@@ -54,7 +54,12 @@ export const searchAvailability: PublicQueryHandler<typeof SearchAvailability> =
 	});
 
 	return {
-		property: { name: p.name, currency: p.currency, taxNotes: taxRules.map((r) => `${r.name} ${describeRule(r, money)}`) },
+		property: {
+			name: p.name,
+			currency: p.currency,
+			taxNotes: taxRules.map((r) => `${r.name} ${describeRule(r, money)}`),
+			bankTransferDetails: p.bankTransferDetails.trim() || null
+		},
 		checkIn: input.checkIn,
 		checkOut: input.checkOut,
 		nights: nightsOf(input.checkIn, input.checkOut).length,

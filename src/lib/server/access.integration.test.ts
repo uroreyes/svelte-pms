@@ -102,7 +102,7 @@ const probe = {
 };
 
 describe('permission coverage (no DB)', () => {
-	it('maps every contract to a permission key, public or authenticated, 59 in total', () => {
+	it('maps every contract to a permission key, public or authenticated, 60 in total', () => {
 		const mods = import.meta.glob('../features/**/contract.ts', { eager: true }) as Record<string, Record<string, unknown>>;
 		const contracts = Object.values(mods)
 			.flatMap((m) => Object.values(m))
@@ -110,17 +110,17 @@ describe('permission coverage (no DB)', () => {
 		const keys: readonly unknown[] = PERMISSION_KEYS;
 		for (const c of contracts) expect(c.permission === 'public' || c.permission === 'authenticated' || keys.includes(c.permission), c.name).toBe(true);
 		expect(contracts.filter((c) => c.permission === 'public').map((c) => c.name).sort()).toEqual(
-			['bookingEngine.book', 'bookingEngine.confirmation', 'bookingEngine.search', 'channels.ingestReservation']
+			['bookingEngine.book', 'bookingEngine.calendar', 'bookingEngine.confirmation', 'bookingEngine.search', 'channels.ingestReservation']
 		);
 		expect(contracts.filter((c) => c.permission === 'authenticated').map((c) => c.name)).toEqual(['account.changePassword']);
-		expect(contracts).toHaveLength(59);
-		expect(new Set(contracts.map((c) => c.name)).size).toBe(59);
+		expect(contracts).toHaveLength(60);
+		expect(new Set(contracts.map((c) => c.name)).size).toBe(60);
 	});
 
 	it('pins every contract to its permission (security contract)', () => {
 		const P = 'public' as const;
 		const EXPECTED: Record<string, PermissionKey | 'public' | 'authenticated'> = {
-			'bookingEngine.search': P, 'bookingEngine.book': P, 'bookingEngine.confirmation': P, 'channels.ingestReservation': P,
+			'bookingEngine.search': P, 'bookingEngine.book': P, 'bookingEngine.confirmation': P, 'bookingEngine.calendar': P, 'channels.ingestReservation': P,
 			'frontDesk.dailyOps': 'frontDesk.view',
 			'frontDesk.checkIn': 'frontDesk.manage', 'frontDesk.checkOut': 'frontDesk.manage',
 			'reservations.tapeChart': 'tapeChart.view',
@@ -157,7 +157,7 @@ describe('permission coverage (no DB)', () => {
 				actual[c.name] = c.permission;
 			}
 		}
-		expect(Object.keys(EXPECTED)).toHaveLength(59);
+		expect(Object.keys(EXPECTED)).toHaveLength(60);
 		expect(actual).toEqual(EXPECTED);
 	});
 

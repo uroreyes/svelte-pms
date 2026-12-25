@@ -11,6 +11,7 @@ export interface SetupView {
 		currency: string;
 		timezone: string;
 		roomPostingMode: RoomPostingMode;
+		bankTransferDetails: string;
 	};
 	roomTypes: {
 		id: string;

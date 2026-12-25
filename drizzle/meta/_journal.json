@@ -57,6 +57,13 @@
       "when": 1794740480199,
       "tag": "0007_staff_management",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798101322278,
+      "tag": "0008_booking_billing",
+      "breakpoints": true
     }
   ]
 }

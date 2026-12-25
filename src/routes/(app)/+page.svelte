@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { appPath } from '$lib/shared/paths';
 	import { formatMoney } from '$lib/shared/domain/money';
 	import { SOURCE_LABEL } from '$lib/shared/domain/enums';
 	import { createAction } from '$lib/shared/ui/action.svelte';
@@ -38,7 +39,7 @@
 		<table class="table">
 			<tbody>
 				{#each rows as r (r.reservationId)}
-					<tr class="cursor-pointer hover:bg-slate-50" onclick={() => goto(`/reservations/${r.reservationId}`)}>
+					<tr class="cursor-pointer hover:bg-slate-50" onclick={() => goto(appPath(`/reservations/${r.reservationId}`))}>
 						<td><div class="font-medium">{r.guestName}</div><div class="text-xs text-slate-500">{r.confirmationCode} · {SOURCE_LABEL[r.source]}</div></td>
 						<td class="text-sm">{r.roomNumber ? `Room ${r.roomNumber}` : r.roomTypeName}</td>
 						<td><StatusBadge status={r.status} /></td>
@@ -56,7 +57,7 @@
 <PageHeader title="Front desk" subtitle="Business date {ops.businessDate}">
 	{#snippet actions()}
 		<input class="input w-auto" type="date" value={ops.date} onchange={(e) => goto(`?date=${e.currentTarget.value}`)} aria-label="Date" />
-		{#if canManage}<a class="btn-secondary" href="/reservations?new=1">New reservation</a>{/if}
+		{#if canManage}<a class="btn-secondary" href={appPath('/reservations?new=1')}>New reservation</a>{/if}
 		{#if canAudit}<button class="btn-primary" onclick={runAudit} disabled={audit.pending}>Run night audit</button>{/if}
 	{/snippet}
 </PageHeader>
@@ -71,7 +72,7 @@
 				<ul class="space-y-1.5">
 					{#each ops.overstays as o (o.reservationId)}
 						<li class="flex items-center justify-between gap-2">
-							<a class="underline" href="/reservations/{o.reservationId}">{o.guestName}</a>
+							<a class="underline" href={appPath(`/reservations/${o.reservationId}`)}>{o.guestName}</a>
 							<span class="text-xs text-amber-800">Room {o.roomNumber} · due out {o.checkOut}</span>
 							{#if canManage}<button class="btn-secondary" disabled={extend.pending} onclick={() => extend.run({ reservationId: o.reservationId, checkOut: addDays(ops.businessDate, 1) })}>Extend to {addDays(ops.businessDate, 1)}</button>{/if}
 						</li>
@@ -85,7 +86,7 @@
 				<ul class="space-y-1.5">
 					{#each ops.pendingNoShows as o (o.reservationId)}
 						<li class="flex items-center justify-between gap-2">
-							<a class="underline" href="/reservations/{o.reservationId}">{o.guestName}</a>
+							<a class="underline" href={appPath(`/reservations/${o.reservationId}`)}>{o.guestName}</a>
 							<span class="text-xs text-rose-800">arrival {o.checkIn} · {o.confirmationCode}</span>
 							{#if canManage}<button class="btn-secondary" disabled={noShow.pending} onclick={() => noShow.run({ reservationId: o.reservationId })}>Mark no-show</button>{/if}
 						</li>

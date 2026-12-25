@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { command } from '$lib/shared/cqrs/contract';
 import { cents, guestInput, id, isoDate, optionalText } from '$lib/shared/cqrs/schemas';
+import { BOOKING_PAYMENT_CHOICES } from '$lib/shared/domain/enums';
 
 export interface CreatedBooking {
 	/** Booking (group) code — quote this for the whole stay. */
@@ -30,6 +31,13 @@ export const CreateBooking = command<CreatedBooking>()({
 			.max(5),
 		guest: guestInput.extend({ email: z.email().max(254) }),
 		notes: optionalText(500),
+		/** The guest's choice only; no payment is recorded. */
+		paymentChoice: z.enum(BOOKING_PAYMENT_CHOICES).default('PAY_AT_HOTEL'),
+		// Flat, not nested: audit redaction is by key name (PII_KEYS).
+		billingName: optionalText(120),
+		billingCompany: optionalText(160),
+		billingAddress: optionalText(400),
+		billingTaxId: optionalText(40),
 		/** The total the guest saw for ALL rooms; the server re-quotes and rejects on mismatch. */
 		expectedTotalCents: cents
 	})

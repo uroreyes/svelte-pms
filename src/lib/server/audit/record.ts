@@ -8,7 +8,7 @@ import type { Executor } from '../db/client';
 import { auditEvent, booking, folio, folioItem, folioPayment, reservation } from '../db/schema';
 import type { Actor } from '../cqrs/actor';
 
-/** Guest / payer personal data never enters the audit trail. */
+/** Guest / payer personal data and the hotel's bank details never enter the audit trail. */
 const PII_KEYS = new Set([
 	'firstName',
 	'lastName',
@@ -17,7 +17,12 @@ const PII_KEYS = new Set([
 	'idDocumentNumber',
 	'payerName',
 	'taxId',
+	'companyName',
+	'billingName',
+	'billingCompany',
 	'billingAddress',
+	'billingTaxId',
+	'bankTransferDetails',
 	'notes',
 	'password',
 	'temporaryPassword',

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { appPath } from '$lib/shared/paths';
 	import { dateIn, formatDate, formatDateTime } from '$lib/shared/domain/dates';
 	import { formatMoney } from '$lib/shared/domain/money';
 	let { data } = $props();
@@ -10,7 +11,7 @@
 <svelte:head><title>Folio {r.confirmationCode}</title></svelte:head>
 
 <div class="no-print mb-4 flex justify-end gap-2">
-	<a class="btn-secondary" href="/reservations/{r.id}">Back</a>
+	<a class="btn-secondary" href={appPath(`/reservations/${r.id}`)}>Back</a>
 	<button class="btn-primary" onclick={() => window.print()}>Print / Save as PDF</button>
 </div>
 

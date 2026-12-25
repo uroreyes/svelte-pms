@@ -22,7 +22,8 @@ export const getSetup: QueryHandler<typeof GetSetup> = async (_input, { db, acto
 			address: p.address,
 			currency: p.currency,
 			timezone: p.timezone,
-			roomPostingMode: p.roomPostingMode
+			roomPostingMode: p.roomPostingMode,
+			bankTransferDetails: p.bankTransferDetails
 		},
 		roomTypes: types.map((t) => ({
 			id: t.id,

@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { SOURCE_LABEL } from '$lib/shared/domain/enums';
 	import { can } from '$lib/shared/domain/permissions';
+	import { appPath } from '$lib/shared/paths';
 	import { createAction } from '$lib/shared/ui/action.svelte';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import PageHeader from '$lib/shared/ui/PageHeader.svelte';
@@ -46,7 +47,7 @@
 		<h2 class="mb-2 font-semibold text-rose-800">Overbookings to resolve</h2>
 		<ul class="space-y-1">
 			{#each c.overbooked as o (o.reservationId)}
-				<li><a class="text-rose-800 underline" href="/reservations/{o.reservationId}">{o.confirmationCode}</a> · {SOURCE_LABEL[o.source as keyof typeof SOURCE_LABEL] ?? o.source} · {o.checkIn} → {o.checkOut}</li>
+				<li><a class="text-rose-800 underline" href={appPath(`/reservations/${o.reservationId}`)}>{o.confirmationCode}</a> · {SOURCE_LABEL[o.source as keyof typeof SOURCE_LABEL] ?? o.source} · {o.checkIn} → {o.checkOut}</li>
 			{/each}
 		</ul>
 	</section>
@@ -61,7 +62,7 @@
 					<td>{m.roomTypeName}</td>
 					<td>{SOURCE_LABEL[m.channelName]}</td>
 					<td class="font-mono text-xs">{m.externalRoomId}{m.externalRateId ? ` / ${m.externalRateId}` : ''}<div class="font-sans text-slate-500">{m.ratePlanName ?? 'Default plan'}</div></td>
-					<td><input class="input w-56 font-mono text-xs" readonly value="{page.url.origin}{m.exportPath}.ics" aria-label="iCal export URL" onfocus={(e) => e.currentTarget.select()} /></td>
+					<td><input class="input w-56 font-mono text-xs" readonly value="{page.url.origin}{appPath(m.exportPath)}.ics" aria-label="iCal export URL" onfocus={(e) => e.currentTarget.select()} /></td>
 					<td class="text-xs">{m.icalUrl ? 'iCal ✓' : ''} {m.pushUrl ? 'Push ✓' : ''}</td>
 					<td class="text-xs">{m.lastSyncedAt ? new Date(m.lastSyncedAt).toLocaleString() : '—'}{#if m.lastSyncError}<div class="text-rose-700">{m.lastSyncError}</div>{/if}</td>
 					<td class="text-right whitespace-nowrap">
@@ -112,6 +113,6 @@
 
 <details class="mt-4 text-sm text-slate-600">
 	<summary class="cursor-pointer font-medium">Inbound webhook</summary>
-	<p class="mt-2">POST <code>{page.url.origin}/api/public/channels/webhook</code> with header <code>X-PMS-Signature: sha256=&lt;HMAC-SHA256(body, CHANNEL_WEBHOOK_SECRET)&gt;</code>.</p>
+	<p class="mt-2">POST <code>{page.url.origin}{appPath('/api/public/channels/webhook')}</code> with header <code>X-PMS-Signature: sha256=&lt;HMAC-SHA256(body, CHANNEL_WEBHOOK_SECRET)&gt;</code>.</p>
 	<pre class="mt-2 overflow-x-auto rounded bg-slate-900 p-3 text-xs text-slate-100">{JSON.stringify({ event: 'NEW', channel: 'BOOKING_COM', externalReservationId: 'BDC-123', externalRoomId: 'DLX-1', checkIn: '2026-12-01', checkOut: '2026-12-03', adults: 2, children: 0, guest: { firstName: 'Ana', lastName: 'Cruz' } }, null, 2)}</pre>
 </details>

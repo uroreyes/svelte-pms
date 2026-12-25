@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { query } from '$lib/shared/cqrs/contract';
 import { id } from '$lib/shared/cqrs/schemas';
-import type { HousekeepingStatus, ReservationSource, ReservationStatus } from '$lib/shared/domain/enums';
+import type { BookingPaymentChoice, HousekeepingStatus, ReservationSource, ReservationStatus } from '$lib/shared/domain/enums';
 
 export interface ReservationDetailView {
 	businessDate: string;
@@ -25,6 +25,15 @@ export interface ReservationDetailView {
 		roomType: { id: string; name: string };
 		ratePlan: { id: string | null; name: string; refundable: boolean; breakfastIncluded: boolean };
 		booking: { code: string; rooms: { id: string; confirmationCode: string; roomTypeName: string; status: ReservationStatus }[] } | null;
+		/** Set for every online booking, single-room included. */
+		webBooking: {
+			code: string;
+			paymentChoice: BookingPaymentChoice;
+			billingName: string | null;
+			billingCompany: string | null;
+			billingAddress: string | null;
+			billingTaxId: string | null;
+		} | null;
 		room: { id: string; roomNumber: string; housekeepingStatus: HousekeepingStatus } | null;
 	};
 	guest: {

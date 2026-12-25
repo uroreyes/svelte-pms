@@ -18,6 +18,7 @@ import {
 } from 'drizzle-orm/pg-core';
 // Relative import: this file is also loaded by drizzle-kit and tsx scripts.
 import {
+	BOOKING_PAYMENT_CHOICES,
 	CHANNEL_NAMES,
 	FOLIO_ITEM_TYPES,
 	FOLIO_STATUSES,
@@ -48,6 +49,7 @@ export const outboxStatus = pgEnum('outbox_status', OUTBOX_STATUSES);
 export const taxKind = pgEnum('tax_kind', TAX_KINDS);
 export const taxScope = pgEnum('tax_scope', TAX_SCOPES);
 export const rateAdjustment = pgEnum('rate_adjustment', RATE_ADJUSTMENTS);
+export const bookingPaymentChoice = pgEnum('booking_payment_choice', BOOKING_PAYMENT_CHOICES);
 
 const pk = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow();
@@ -67,6 +69,8 @@ export const property = pgTable(
 		taxRateBp: integer('tax_rate_bp').notNull().default(0),
 		roomPostingMode: roomPostingMode('room_posting_mode').notNull().default('NIGHTLY'),
 		invoicePrefix: text('invoice_prefix').notNull().default('INV-'),
+		/** Shown on the public payment page when set. Empty = bank transfer hidden. */
+		bankTransferDetails: text('bank_transfer_details').notNull().default(''),
 		createdAt: createdAt()
 	},
 	(t) => [check('property_tax_rate_range', sql`${t.taxRateBp} BETWEEN 0 AND 10000`)]
@@ -574,6 +578,12 @@ export const booking = pgTable('booking', {
 		.notNull()
 		.references(() => guest.id),
 	source: reservationSource('source').notNull(),
+	paymentChoice: bookingPaymentChoice('payment_choice').notNull().default('PAY_AT_HOTEL'),
+	/** Billing details: personal data, in scope of PR-22 erasure. */
+	billingName: text('billing_name'),
+	billingCompany: text('billing_company'),
+	billingAddress: text('billing_address'),
+	billingTaxId: text('billing_tax_id'),
 	createdAt: createdAt()
 });
 

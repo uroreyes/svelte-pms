@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { appPath } from '$lib/shared/paths';
 	import { HOUSEKEEPING_STATUSES, type HousekeepingStatus } from '$lib/shared/domain/enums';
 	import { can } from '$lib/shared/domain/permissions';
 	import { createAction } from '$lib/shared/ui/action.svelte';
@@ -32,9 +33,9 @@
 			</div>
 			<div class="mb-2 truncate text-xs text-slate-600">{room.roomTypeName}</div>
 			{#if room.occupant}
-				<a href="/reservations/{room.occupant.reservationId}" class="block truncate text-xs text-emerald-800 hover:underline">● {room.occupant.guestName} → {room.occupant.checkOut}</a>
+				<a href={appPath(`/reservations/${room.occupant.reservationId}`)} class="block truncate text-xs text-emerald-800 hover:underline">● {room.occupant.guestName} → {room.occupant.checkOut}</a>
 			{:else if room.arrivalToday}
-				<a href="/reservations/{room.arrivalToday.reservationId}" class="block truncate text-xs text-blue-800 hover:underline">↘ Arriving: {room.arrivalToday.guestName}</a>
+				<a href={appPath(`/reservations/${room.arrivalToday.reservationId}`)} class="block truncate text-xs text-blue-800 hover:underline">↘ Arriving: {room.arrivalToday.guestName}</a>
 			{:else}
 				<div class="text-xs text-slate-400">Vacant</div>
 			{/if}

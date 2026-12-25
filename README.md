@@ -121,6 +121,7 @@ Client: `ask(Query, params, fetch)` in `load` + `depends('app:x')`; `send(Comman
 - **OTA webhook**: `POST /api/public/channels/webhook`, HMAC-SHA256 of the raw body with `CHANNEL_WEBHOOK_SECRET`.
 - **iCal**: export `GET /api/public/ical/<token>.ics` per mapping; import via *Sync iCal*.
 - Behind a reverse proxy set adapter-node's `ADDRESS_HEADER`/`XFF_DEPTH` so rate limits see real client IPs, and `ORIGIN`.
+- Under a sub-path build, webhook and iCal URLs are `<origin><base>/api/public/…` — copy them from *Channels*. CLI output (seed/bootstrap) prints `/book/<slug>` without the base.
 
 ### First install (real property)
 
@@ -156,6 +157,15 @@ Build once per deploy (on the server or in CI, then copy `dist-tools/` + `drizzl
 ```bash
 npm ci && npm run build && npm run build:tools
 ```
+
+**Serving under a URL sub-path** (staging: `https://app.flowstackdigital.xyz/svelte-pms`): build with `BASE_PATH=/svelte-pms npm run build`.
+`BASE_PATH` is build-time only (empty = root, otherwise `/segment`, no trailing slash; invalid values fail the build) and is **not** read from `.env`,
+so local dev and Docker always stay at root. Then:
+
+- run `build/index.js` with Node 22+ under systemd — reference unit `deploy/svelte-pms.service` (private Node install, hardened; secrets in the `.env` `EnvironmentFile`, mode 640);
+- proxy with `deploy/nginx-subpath.conf` inside the host's TLS server block — `proxy_pass` **without** a URI so the app sees `/svelte-pms/…`;
+- `.env` sets `HOST=127.0.0.1`, `PORT`, `ORIGIN` = scheme + host only (no path, no trailing slash; `.env` overrides the unit's `Environment=`), `ADDRESS_HEADER=X-Real-IP` (`XFF_DEPTH` is ignored with it);
+- health check `GET /svelte-pms/healthz`. The session cookie is scoped to `Path=/svelte-pms`, but the app shares the origin with sibling apps on the host — staging only (see `docs/ARCHITECTURE.md` → Sub-path deployment).
 
 Configuration comes from the environment or `.env` in the app folder (`ENV_FILE=/path/to/env` to use another file). The file is read as plain `KEY=VALUE` lines and is never executed; variables already set in the shell win. Other knobs: `NODE_BIN`, `TOOLS_DIR`, `APP_ROOT`.
 

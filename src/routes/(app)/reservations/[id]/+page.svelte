@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { appPath } from '$lib/shared/paths';
 	import { formatDate } from '$lib/shared/domain/dates';
-	import { SOURCE_LABEL } from '$lib/shared/domain/enums';
+	import { BOOKING_PAYMENT_LABEL, SOURCE_LABEL } from '$lib/shared/domain/enums';
 	import { formatMoney } from '$lib/shared/domain/money';
 	import { can } from '$lib/shared/domain/permissions';
 	import { createAction } from '$lib/shared/ui/action.svelte';
@@ -51,7 +52,7 @@
 <PageHeader title="{g.lastName}, {g.firstName}" subtitle="{r.confirmationCode} · {SOURCE_LABEL[r.source]}{r.externalRef ? ` (${r.externalRef})` : ''}">
 	{#snippet actions()}
 		<StatusBadge status={r.status} />
-		{#if ledger && ledger.folios.length > 0}<a class="btn-secondary" href="/reservations/{r.id}/receipt" target="_blank" rel="noopener">Folio receipt</a>{/if}
+		{#if ledger && ledger.folios.length > 0}<a class="btn-secondary" href={appPath(`/reservations/${r.id}/receipt`)} target="_blank" rel="noopener">Folio receipt</a>{/if}
 		{#if canNoShow && canReservations}
 			<button class="btn-secondary" disabled={noShow.pending} onclick={() => confirm('Mark as no-show and release the inventory?') && noShow.run({ reservationId: r.id })}>Mark no-show</button>
 		{/if}
@@ -75,10 +76,27 @@
 			<div class="sm:col-span-2"><div class="label">Contact</div><div class="text-sm">{g.email ?? '—'} · {g.phone ?? '—'}</div></div>
 			<div class="sm:col-span-2"><div class="label">ID document</div><div class="text-sm">{g.idDocumentType ? `${g.idDocumentType} ${g.idDocumentMasked}` : 'Not captured'}</div></div>
 			{#if r.booking}
-				<div class="sm:col-span-4"><div class="label">Group booking {r.booking.code}</div><div class="flex flex-wrap gap-2 text-sm">{#each r.booking.rooms as b (b.id)}<a href="/reservations/{b.id}" class="rounded border px-2 py-0.5 {b.id === r.id ? 'border-brand-500 bg-brand-50' : 'border-slate-200 hover:bg-slate-50'}">{b.confirmationCode} · {b.roomTypeName} · {b.status.replace('_', ' ').toLowerCase()}</a>{/each}</div></div>
+				<div class="sm:col-span-4"><div class="label">Group booking {r.booking.code}</div><div class="flex flex-wrap gap-2 text-sm">{#each r.booking.rooms as b (b.id)}<a href={appPath(`/reservations/${b.id}`)} class="rounded border px-2 py-0.5 {b.id === r.id ? 'border-brand-500 bg-brand-50' : 'border-slate-200 hover:bg-slate-50'}">{b.confirmationCode} · {b.roomTypeName} · {b.status.replace('_', ' ').toLowerCase()}</a>{/each}</div></div>
 			{/if}
 			{#if r.notes}<div class="sm:col-span-4"><div class="label">Notes</div><div class="text-sm whitespace-pre-line">{r.notes}</div></div>{/if}
 		</section>
+
+		{#if r.webBooking}
+			{@const web = r.webBooking}
+			<section class="card grid gap-4 p-4 sm:grid-cols-4">
+				<h2 class="font-semibold sm:col-span-4">Online booking</h2>
+				<div class="sm:col-span-2"><div class="label">Booking code (transfer reference)</div><div class="text-sm">{web.code}</div></div>
+				<div class="sm:col-span-2">
+					<div class="label">Payment choice</div>
+					<div class="text-sm">{BOOKING_PAYMENT_LABEL[web.paymentChoice]}</div>
+					{#if web.paymentChoice === 'BANK_TRANSFER'}<div class="text-xs text-slate-500">Post the payment to the folio when received.</div>{/if}
+				</div>
+				{#if web.billingName}<div class="sm:col-span-2"><div class="label">Billing name</div><div class="text-sm break-words">{web.billingName}</div></div>{/if}
+				{#if web.billingCompany}<div class="sm:col-span-2"><div class="label">Company</div><div class="text-sm break-words">{web.billingCompany}</div></div>{/if}
+				{#if web.billingAddress}<div class="sm:col-span-2"><div class="label">Billing address</div><div class="text-sm break-words whitespace-pre-line">{web.billingAddress}</div></div>{/if}
+				{#if web.billingTaxId}<div class="sm:col-span-2"><div class="label">Tax ID</div><div class="text-sm break-words">{web.billingTaxId}</div></div>{/if}
+			</section>
+		{/if}
 
 		{#if ledger}
 			{#if ledger.folios.length > 0}
