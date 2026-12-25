@@ -82,7 +82,7 @@ describe.skipIf(!TEST_DB_URL)('audit log (integration)', () => {
 
 	it('audits public bookings with the property resolved and no staff actor', async () => {
 		const f = await makeProperty(db, [['Std', 10000, 2]]);
-		await executePublicCommand(CreateBooking, createBooking, { property: f.slug, checkIn: '2030-07-01', checkOut: '2030-07-02', rooms: [{ roomTypeId: f.types[0]!.id, adults: 1 }], guest, expectedTotalCents: 11000 }, { db, now: NOW });
+		await executePublicCommand(CreateBooking, createBooking, { property: f.slug, checkIn: '2030-07-01', checkOut: '2030-07-02', rooms: [{ roomTypeId: f.types[0]!.id, adults: 1 }], guest, expectedTotalCents: 11000 }, { db, now: NOW, account: f.account });
 		const [e] = await events(f);
 		expect(e).toMatchObject({ command: 'bookingEngine.book', actorUserId: null, actorLabel: 'Public booking engine' });
 		expect(JSON.stringify(e!.input)).not.toContain('ana@example.com');

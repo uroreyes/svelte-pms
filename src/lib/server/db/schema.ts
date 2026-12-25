@@ -650,25 +650,84 @@ export const ratePlanDaily = pgTable(
 	(t) => [primaryKey({ columns: [t.ratePlanId, t.date] }), check('rate_plan_daily_rate_ck', sql`${t.rateOverrideCents} IS NULL OR ${t.rateOverrideCents} >= 0`)]
 );
 
+/** Online-booking guest login, per property (email unique within the property). */
+export const guestAccount = pgTable(
+	'guest_account',
+	{
+		id: pk(),
+		propertyId: uuid('property_id')
+			.notNull()
+			.references(() => property.id),
+		email: text('email').notNull(),
+		firstName: text('first_name').notNull(),
+		lastName: text('last_name').notNull(),
+		passwordHash: text('password_hash').notNull(),
+		emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true, mode: 'date' }),
+		createdAt: createdAt()
+	},
+	(t) => [
+		uniqueIndex('guest_account_property_email_uq').on(t.propertyId, t.email),
+		check('guest_account_email_lower', sql`${t.email} = lower(${t.email})`)
+	]
+);
+
+/** Guest session. Id is the SHA-256 of the cookie token (raw token never stored). */
+export const guestSession = pgTable(
+	'guest_session',
+	{
+		id: text('id').primaryKey(),
+		accountId: uuid('account_id')
+			.notNull()
+			.references(() => guestAccount.id, { onDelete: 'cascade' }),
+		expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+		createdAt: createdAt()
+	},
+	(t) => [index('guest_session_account_idx').on(t.accountId)]
+);
+
+/** Single-use VERIFY / RESET tokens. Id is the SHA-256 of the raw token; one live token per purpose. */
+export const guestToken = pgTable(
+	'guest_token',
+	{
+		id: text('id').primaryKey(),
+		accountId: uuid('account_id')
+			.notNull()
+			.references(() => guestAccount.id, { onDelete: 'cascade' }),
+		purpose: text('purpose').notNull(),
+		expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+		createdAt: createdAt()
+	},
+	(t) => [
+		check('guest_token_purpose_ck', sql`${t.purpose} IN ('VERIFY', 'RESET')`),
+		uniqueIndex('guest_token_account_purpose_uq').on(t.accountId, t.purpose)
+	]
+);
+
 /** Parent of a multi-room booking. */
-export const booking = pgTable('booking', {
-	id: pk(),
-	propertyId: uuid('property_id')
-		.notNull()
-		.references(() => property.id),
-	confirmationCode: text('confirmation_code').notNull().unique(),
-	guestId: uuid('guest_id')
-		.notNull()
-		.references(() => guest.id),
-	source: reservationSource('source').notNull(),
-	paymentChoice: bookingPaymentChoice('payment_choice').notNull().default('PAY_AT_HOTEL'),
-	/** Billing details: personal data, in scope of PR-22 erasure. */
-	billingName: text('billing_name'),
-	billingCompany: text('billing_company'),
-	billingAddress: text('billing_address'),
-	billingTaxId: text('billing_tax_id'),
-	createdAt: createdAt()
-});
+export const booking = pgTable(
+	'booking',
+	{
+		id: pk(),
+		propertyId: uuid('property_id')
+			.notNull()
+			.references(() => property.id),
+		confirmationCode: text('confirmation_code').notNull().unique(),
+		guestId: uuid('guest_id')
+			.notNull()
+			.references(() => guest.id),
+		/** Set only when booked while signed in; never matched by email. */
+		guestAccountId: uuid('guest_account_id').references(() => guestAccount.id),
+		source: reservationSource('source').notNull(),
+		paymentChoice: bookingPaymentChoice('payment_choice').notNull().default('PAY_AT_HOTEL'),
+		/** Billing details: personal data, in scope of PR-22 erasure. */
+		billingName: text('billing_name'),
+		billingCompany: text('billing_company'),
+		billingAddress: text('billing_address'),
+		billingTaxId: text('billing_tax_id'),
+		createdAt: createdAt()
+	},
+	(t) => [index('booking_guest_account_idx').on(t.guestAccountId)]
+);
 
 /**
  * Operational audit trail (PR-23). Append-only (DB trigger). Written by the command executor

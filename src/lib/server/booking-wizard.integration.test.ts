@@ -57,7 +57,7 @@ const book = (f: Fixture, over: Record<string, unknown> = {}, rooms = 1) =>
 		CreateBooking,
 		createBooking,
 		{ property: f.slug, checkIn: DATE, checkOut: NEXT, rooms: Array.from({ length: rooms }, () => ({ roomTypeId: f.types[0]!.id, adults: 1 })), guest, expectedTotalCents: rooms * NIGHT, ...over },
-		{ db, now: NOW }
+		{ db, now: NOW, account: f.account }
 	);
 const settings = (f: Fixture, over: Record<string, unknown> = {}, actor = f.admin) =>
 	executeCommand(UpdatePropertySettings, updatePropertySettings, { name: 'Hotel', address: '', currency: 'USD', timezone: 'UTC', roomPostingMode: 'NIGHTLY', ...over }, { db, actor, now: NOW });

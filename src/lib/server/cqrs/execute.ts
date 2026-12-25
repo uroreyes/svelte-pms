@@ -5,6 +5,7 @@
 import type { z } from 'zod';
 import type { CommandContract, ParsedInputOf, QueryContract, ResultOf } from '$lib/shared/cqrs/contract';
 import type { PermissionKey } from '$lib/shared/domain/permissions';
+import type { GuestAccount } from '../auth/guest-session';
 import type { DB, Executor, Tx } from '../db/client';
 import { loadPermissions } from '../domain/permissions';
 import type { Actor } from './actor';
@@ -33,12 +34,16 @@ export interface NonTxCommandCtx {
 export interface PublicQueryCtx {
 	db: DB;
 	now: Date;
+	/** Signed-in booking guest, any property: handlers must compare `propertyId`. */
+	account?: GuestAccount | null | undefined;
 }
 export interface PublicCommandCtx {
 	db: Tx;
 	now: Date;
 	/** Caller's network address. Only for abuse caps: never store, log or audit it raw. */
 	clientKey?: string | undefined;
+	/** Signed-in booking guest, any property: handlers must compare `propertyId`. */
+	account?: GuestAccount | null | undefined;
 }
 
 export type QueryHandler<C extends QueryContract> = (input: ParsedInputOf<C>, ctx: QueryCtx) => Promise<ResultOf<C>>;
@@ -117,17 +122,17 @@ function assertPublic(contract: CommandContract | QueryContract): void {
 	if (contract.permission !== 'public') throw new Error(`${contract.name} is not public`);
 }
 
-export async function executePublicQuery<C extends QueryContract>(contract: C, handler: PublicQueryHandler<C>, raw: unknown, ctx: { db: DB; now?: Date }): Promise<ResultOf<C>> {
+export async function executePublicQuery<C extends QueryContract>(contract: C, handler: PublicQueryHandler<C>, raw: unknown, ctx: { db: DB; now?: Date; account?: GuestAccount | null | undefined }): Promise<ResultOf<C>> {
 	assertPublic(contract);
-	return handler(parseInput(contract.input, raw) as ParsedInputOf<C>, { db: ctx.db, now: ctx.now ?? new Date() });
+	return handler(parseInput(contract.input, raw) as ParsedInputOf<C>, { db: ctx.db, now: ctx.now ?? new Date(), account: ctx.account });
 }
 
-export async function executePublicCommand<C extends CommandContract>(contract: C, handler: PublicCommandHandler<C>, raw: unknown, ctx: { db: DB; now?: Date; clientKey?: string | undefined }): Promise<ResultOf<C>> {
+export async function executePublicCommand<C extends CommandContract>(contract: C, handler: PublicCommandHandler<C>, raw: unknown, ctx: { db: DB; now?: Date; clientKey?: string | undefined; account?: GuestAccount | null | undefined }): Promise<ResultOf<C>> {
 	assertPublic(contract);
 	const input = parseInput(contract.input, raw) as ParsedInputOf<C>;
 	const now = ctx.now ?? new Date();
 	return ctx.db.transaction(async (tx) => {
-		const result = await handler(input, { db: tx, now, clientKey: ctx.clientKey });
+		const result = await handler(input, { db: tx, now, clientKey: ctx.clientKey, account: ctx.account });
 		await recordAudit(tx, { command: contract.name, actor: null, input, result, now });
 		return result;
 	});

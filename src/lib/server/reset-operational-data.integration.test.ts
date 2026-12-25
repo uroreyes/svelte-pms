@@ -106,7 +106,7 @@ async function seedOps(f: Fixture, opts: { withInvoice: boolean }): Promise<Seed
 		CreateBooking,
 		createBooking,
 		{ property: f.slug, checkIn: '2030-07-01', checkOut: '2030-07-02', rooms: [{ roomTypeId: type.id, adults: 1 }], guest, expectedTotalCents: 11000 },
-		{ db, now: NOW }
+		{ db, now: NOW, account: f.account }
 	);
 	const r3 = await executeCommand(CreateReservation, createFrontDeskReservation, { roomTypeId: type.id, checkIn: '2030-08-01', checkOut: '2030-08-03', adults: 1, guest }, c);
 	await executeCommand(CancelReservation, cancelReservationHandler, { reservationId: r3.reservationId }, c);
@@ -119,7 +119,7 @@ async function seedOps(f: Fixture, opts: { withInvoice: boolean }): Promise<Seed
 
 const COUNT_KEYS: (keyof ResetCounts)[] = [
 	'auditEvents', 'folioItemTaxes', 'folioItems', 'folioPayments', 'folios', 'reservationNights', 'reservations',
-	'bookings', 'guests', 'roomBlocks', 'channelOutbox', 'invoiceCounters', 'inventoryDaysReset'
+	'bookings', 'guests', 'roomBlocks', 'channelOutbox', 'invoiceCounters', 'guestAccounts', 'inventoryDaysReset'
 ];
 
 const inRes = (p: string) => `reservation_id IN (SELECT id FROM reservation WHERE property_id = '${p}')`;
@@ -140,6 +140,7 @@ const opScope = (p: string): Record<keyof ResetCounts, [string, string]> => ({
 	roomBlocks: ['room_block', `property_id = '${p}'`],
 	channelOutbox: ['channel_outbox', `property_id = '${p}'`],
 	invoiceCounters: ['invoice_counter', `property_id = '${p}'`],
+	guestAccounts: ['guest_account', `property_id = '${p}'`],
 	inventoryDaysReset: ['room_inventory_daily', `${inType(p)} AND sold_count <> 0`]
 });
 

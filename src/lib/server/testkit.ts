@@ -1,11 +1,12 @@
 /** Shared fixtures for DB integration tests: every test gets its own property (tenant isolation, no truncation). */
 import { randomUUID } from 'node:crypto';
 import { createDb, type DB } from './db/client';
-import { property, roomType, roomUnit, staffUser } from './db/schema';
+import { guestAccount, property, roomType, roomUnit, staffUser } from './db/schema';
 import type { Actor } from './cqrs/actor';
 import type { StaffRole } from '$lib/shared/domain/enums';
 import { hashPassword } from './auth/password';
 import { parseKeyring } from './security/crypto';
+import type { GuestAccount } from './auth/guest-session';
 
 export const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 /** Fixed PII keyring for tests (key id `test`, 32 bytes of 0x07). Pass to `makeCheckIn(() => TEST_PII_KEYRING)`. */
@@ -24,6 +25,7 @@ export interface Fixture {
 	propertyId: string;
 	admin: Actor;
 	types: { id: string; name: string; units: { id: string; roomNumber: string }[] }[];
+	account: GuestAccount;
 }
 
 /** Room types: [name, baseRateCents, unitCount][]; tax 10%, UTC. */
@@ -43,7 +45,13 @@ export async function makeProperty(db: DB, types: [string, number, number][], op
 			: [];
 		out.push({ id: t!.id, name, units });
 	}
-	return { slug, propertyId: p!.id, types: out, admin: { userId: u!.id, propertyId: p!.id, role: 'ADMIN', name: u!.name, email: u!.email } };
+	const email = `guest-${randomUUID().slice(0, 8)}@${slug}.test`;
+	const [g] = await db
+		.insert(guestAccount)
+		.values({ propertyId: p!.id, email, firstName: guest.firstName, lastName: guest.lastName, passwordHash: 'x' })
+		.returning({ id: guestAccount.id });
+	const account: GuestAccount = { accountId: g!.id, propertyId: p!.id, propertySlug: slug, firstName: guest.firstName, lastName: guest.lastName, email, emailVerified: false };
+	return { slug, propertyId: p!.id, types: out, admin: { userId: u!.id, propertyId: p!.id, role: 'ADMIN', name: u!.name, email: u!.email }, account };
 }
 
 /** Extra staff row in the fixture's property (real row, so sessions / FKs work). Returned Actor mirrors resolveSession. */

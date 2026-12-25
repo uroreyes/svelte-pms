@@ -221,3 +221,14 @@ OPTIONS:
 RECOMMENDATION: A — correct without a job; C remains a follow-up for staff actions.
 CONSEQUENCE: Front desk can see "sold out" while a guest holds the last room. Anonymous holds are capped per address, which address rotation bypasses until CAPTCHA (PR-14).
 ```
+
+```text
+DECISION: Guest accounts required for online booking
+STATUS: accepted (2026-12-26)
+CONTEXT: The owner wants guests to log in or sign up before booking; production mail is not set up yet.
+OPTIONS:
+  A. Email + password, per property, own tables and cookie; mail optional (SMTP env, Mailpit locally), sent after commit
+  B. Social sign-in — needs provider credentials; excludes guests without one
+RECOMMENDATION: A — works without any outside service.
+CONSEQUENCE: Browsing and holds stay public; CreateBooking requires a guest session. Email is not proven at signup, so accounts never match bookings by address. No outbox: a failed mail is lost until resent. No per-account lockout (PR-26). Guest data is in PR-22 erasure scope.
+```

@@ -293,6 +293,8 @@ Don't auto-post without a reservation night/rate.
 ### PR-13 · Guest confirmation emails
 **Status:** ☐ Open · **Sev:** P1 · **Effort:** M
 
+> 2026-12-26: SMTP transport and account mails (confirm address, reset password) exist; booking emails still open.
+
 **Problem.** Guests get no confirmation, modification or cancellation email, and staff can't email a folio receipt.
 
 **Fix.** A mail outbox table (same transactional-outbox pattern as ARI) + a worker using SMTP/Resend/Postmark. Templates: confirmation, modification,
@@ -428,6 +430,8 @@ store `last4` separately for display · a migration encrypts existing rows · ke
 ### PR-22 · PII retention & erasure
 **Status:** ☐ Open · **Sev:** P1 · **Effort:** M
 
+> 2026-12-26: `guest_account` holds name, email and password hash: include it in retention/erasure.
+
 **Problem.** There's no retention policy or erasure workflow, which privacy laws (GDPR / local Data Privacy Acts) require.
 
 **Fix.** A retention setting (e.g. anonymise guest PII N months after checkout, keep ledger amounts) · a scheduled anonymiser (PR-05 worker) ·
@@ -488,6 +492,8 @@ alerts on outbox `FAILED` rows and failed night audits.
 
 ### PR-26 · Per-account login lockout
 **Status:** ☐ Open · **Sev:** P2 · **Effort:** S
+
+> 2026-12-26: Also applies to guest login (per-address rate limit only).
 
 **Problem.** Brute-force protection is per IP address only (nginx + in-memory limiter), so a distributed attack on one account isn't slowed.
 

@@ -91,7 +91,7 @@ export function publicQuery<C extends QueryContract>(contract: C, handler: Publi
 	return (event) =>
 		respond(contract.name, () => {
 			guardRate(event, contract.name, opts.rate.limit, opts.rate.windowMs);
-			return executePublicQuery(contract, handler, searchParamsToObject(event.url.searchParams), { db: getDb() });
+			return executePublicQuery(contract, handler, searchParamsToObject(event.url.searchParams), { db: getDb(), account: event.locals?.guestAccount });
 		});
 }
 
@@ -125,7 +125,11 @@ export function publicCommand<C extends CommandContract>(contract: C, handler: P
 			contract.name,
 			async () => {
 				guardRate(event, contract.name, opts.rate.limit, opts.rate.windowMs);
-				return executePublicCommand(contract, handler, await readJsonBody(event.request), { db: getDb(), clientKey: event.getClientAddress() });
+				return executePublicCommand(contract, handler, await readJsonBody(event.request), {
+					db: getDb(),
+					clientKey: event.getClientAddress(),
+					account: event.locals?.guestAccount
+				});
 			},
 			201
 		);

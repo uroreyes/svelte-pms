@@ -44,7 +44,7 @@ const addPlan = async (f: Fixture, typeIndex: number, name: string, terms: Parti
 	return row!.id;
 };
 const bookOut = (f: Fixture, typeIndex: number, totalCents: number) =>
-	executePublicCommand(CreateBooking, createBooking, { property: f.slug, checkIn: DATE, checkOut: NEXT, rooms: [{ roomTypeId: f.types[typeIndex]!.id, adults: 1 }], guest, expectedTotalCents: totalCents }, { db, now: NOW });
+	executePublicCommand(CreateBooking, createBooking, { property: f.slug, checkIn: DATE, checkOut: NEXT, rooms: [{ roomTypeId: f.types[typeIndex]!.id, adults: 1 }], guest, expectedTotalCents: totalCents }, { db, now: NOW, account: f.account });
 
 describe.skipIf(!TEST_DB_URL)('booking calendar (integration)', () => {
 	describe('range', () => {

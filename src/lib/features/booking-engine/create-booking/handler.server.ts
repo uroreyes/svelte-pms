@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { booking, bookingHold, bookingHoldRoom, guest } from '$lib/server/db/schema';
 import type { Tx } from '$lib/server/db/client';
 import type { PublicCommandHandler } from '$lib/server/cqrs/execute';
-import { conflict, invalid } from '$lib/server/cqrs/errors';
+import { conflict, invalid, unauthenticated } from '$lib/server/cqrs/errors';
 import { businessDate, loadPropertyBySlug } from '$lib/server/domain/property';
 import { createReservation, uniqueConfirmationCode } from '$lib/server/domain/reservations';
 import { lockHold } from '../holds.server';
@@ -19,14 +19,16 @@ async function bookingCode(tx: Tx): Promise<string> {
 }
 
 /**
- * Instant direct booking for 1–5 rooms. All rooms succeed or none do (one transaction).
+ * Instant direct booking for 1–5 rooms, for a guest signed in at this property. All rooms succeed or none do (one transaction).
  * Rooms are processed in room-type order so concurrent multi-room bookings lock inventory consistently.
  * With a holdId the booking is idempotent: the hold row lock serializes submits and an identical retry gets the first ack.
  */
-export const createBooking: PublicCommandHandler<typeof CreateBooking> = async (input, { db, now }) => {
+export const createBooking: PublicCommandHandler<typeof CreateBooking> = async (input, { db, now, account }) => {
 	const { rooms, guest: g } = input;
 	const p = await loadPropertyBySlug(db, input.property);
-	const requestHash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+	// Before the hold lookup, so a replay never answers someone who is not signed in here.
+	if (account?.propertyId !== p.id) throw unauthenticated();
+	const requestHash = createHash('sha256').update(JSON.stringify([account.accountId, input])).digest('hex');
 	const hold = input.holdId ? await lockHold(db, p.id, input.holdId) : null;
 	if (hold?.result) {
 		if (hold.requestHash === requestHash) return { ...hold.result, replayed: true };
@@ -47,6 +49,7 @@ export const createBooking: PublicCommandHandler<typeof CreateBooking> = async (
 			propertyId: p.id,
 			confirmationCode: await bookingCode(db),
 			guestId: guestRow!.id,
+			guestAccountId: account.accountId,
 			source: 'DIRECT',
 			paymentChoice: input.paymentChoice,
 			billingName: input.billingName ?? null,

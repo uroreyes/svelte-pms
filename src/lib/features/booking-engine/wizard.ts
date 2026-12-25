@@ -115,6 +115,15 @@ function write(key: string, value: string): void {
 	}
 }
 
+function remove(key: string): void {
+	memory.delete(key);
+	try {
+		sessionStorage.removeItem(key);
+	} catch {
+		// storage blocked: the value was only in memory
+	}
+}
+
 const draftKey = (slug: string) => `pms.booking.${slug}`;
 const doneKey = (slug: string) => `pms.booking.${slug}.done`;
 
@@ -127,12 +136,7 @@ export function saveDraft(slug: string, draft: Draft): void {
 }
 
 export function clearDraft(slug: string): void {
-	memory.delete(draftKey(slug));
-	try {
-		sessionStorage.removeItem(draftKey(slug));
-	} catch {
-		// storage blocked: the draft was only in memory
-	}
+	remove(draftKey(slug));
 }
 
 export function loadDone(slug: string): DoneRecord | null {
@@ -145,6 +149,10 @@ export function loadDone(slug: string): DoneRecord | null {
 
 export function saveDone(slug: string, record: DoneRecord): void {
 	write(doneKey(slug), JSON.stringify(record));
+}
+
+export function clearDone(slug: string): void {
+	remove(doneKey(slug));
 }
 
 /** First earlier step that still lacks data, or null when `step` may open. */

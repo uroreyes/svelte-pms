@@ -47,7 +47,7 @@ const staff = (f: Fixture) => ({ db, actor: f.admin, now: NOW });
 const hold = (f: Fixture, holdId: string, roomTypeIds: string[], o: { clientKey?: string; checkIn?: string; checkOut?: string; now?: Date } = {}) =>
 	executePublicCommand(HoldRooms, holdRooms, { property: f.slug, holdId, checkIn: o.checkIn ?? IN, checkOut: o.checkOut ?? OUT, roomTypeIds }, { db, now: o.now ?? NOW, clientKey: o.clientKey });
 const book = (f: Fixture, over: { holdId?: string; notes?: string; expectedTotalCents?: number } = {}) =>
-	executePublicCommand(CreateBooking, createBooking, { property: f.slug, checkIn: IN, checkOut: OUT, rooms: [{ roomTypeId: typeId(f), adults: 1 }], guest, expectedTotalCents: 11000, ...over }, { db, now: NOW });
+	executePublicCommand(CreateBooking, createBooking, { property: f.slug, checkIn: IN, checkOut: OUT, rooms: [{ roomTypeId: typeId(f), adults: 1 }], guest, expectedTotalCents: 11000, ...over }, { db, now: NOW, account: f.account });
 
 async function failure(p: Promise<unknown>): Promise<DomainError> {
 	const e = await p.then(() => null, (x: unknown) => x);

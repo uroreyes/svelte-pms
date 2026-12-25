@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 import { createDb, type DB } from './db/client';
-import { folio, folioItem, property, reservation, roomInventoryDaily, roomType, roomUnit, staffUser } from './db/schema';
+import { folio, folioItem, guestAccount, property, reservation, roomInventoryDaily, roomType, roomUnit, staffUser } from './db/schema';
+import type { GuestAccount } from './auth/guest-session';
 import { executeCommand, executePublicCommand, executeQuery } from './cqrs/execute';
 import { DomainError } from './cqrs/errors';
 import type { Actor } from './cqrs/actor';
@@ -73,6 +74,7 @@ interface Fixture {
 	admin: Actor;
 	roomTypeId: string;
 	units: { id: string; roomNumber: string }[];
+	account: GuestAccount;
 }
 
 async function fixture(unitCount: number, opts: { mode?: 'UPFRONT' | 'NIGHTLY' } = {}): Promise<Fixture> {
@@ -86,13 +88,16 @@ async function fixture(unitCount: number, opts: { mode?: 'UPFRONT' | 'NIGHTLY' }
 				.values(Array.from({ length: unitCount }, (_, i) => ({ propertyId: p!.id, roomTypeId: t!.id, roomNumber: String(101 + i) })))
 				.returning({ id: roomUnit.id, roomNumber: roomUnit.roomNumber })
 		: [];
-	return { slug, propertyId: p!.id, roomTypeId: t!.id, units, admin: { userId: u!.id, propertyId: p!.id, role: 'ADMIN', name: u!.name, email: u!.email } };
+	const email = `guest-${slug}@t.test`;
+	const [g] = await db.insert(guestAccount).values({ propertyId: p!.id, email, firstName: 'Ana', lastName: 'Cruz', passwordHash: 'x' }).returning({ id: guestAccount.id });
+	const account: GuestAccount = { accountId: g!.id, propertyId: p!.id, propertySlug: slug, firstName: 'Ana', lastName: 'Cruz', email, emailVerified: false };
+	return { slug, propertyId: p!.id, roomTypeId: t!.id, units, admin: { userId: u!.id, propertyId: p!.id, role: 'ADMIN', name: u!.name, email: u!.email }, account };
 }
 
 const guest = { firstName: 'Ana', lastName: 'Cruz', email: 'ana@example.com' };
 
 function book(f: Fixture, checkIn: string, checkOut: string, expectedTotalCents: number) {
-	return executePublicCommand(CreateBooking, createBooking, { property: f.slug, checkIn, checkOut, rooms: [{ roomTypeId: f.roomTypeId, adults: 2 }], guest, expectedTotalCents }, { db, now: NOW });
+	return executePublicCommand(CreateBooking, createBooking, { property: f.slug, checkIn, checkOut, rooms: [{ roomTypeId: f.roomTypeId, adults: 2 }], guest, expectedTotalCents }, { db, now: NOW, account: f.account });
 }
 
 async function expectDomainError(p: Promise<unknown>, code: string) {

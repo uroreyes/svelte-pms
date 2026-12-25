@@ -48,7 +48,7 @@ async function code(p: Promise<unknown>) {
 	return (e as DomainError).code;
 }
 const book = (f: Fixture, rooms: { roomTypeId: string; ratePlanId?: string | null; adults: number; children?: number }[], expectedTotalCents: number, checkIn = '2030-05-01', checkOut = '2030-05-03') =>
-	executePublicCommand(CreateBooking, createBooking, { property: f.slug, checkIn, checkOut, rooms, guest, expectedTotalCents }, { db, now: NOW });
+	executePublicCommand(CreateBooking, createBooking, { property: f.slug, checkIn, checkOut, rooms, guest, expectedTotalCents }, { db, now: NOW, account: f.account });
 
 /** Fixture with explicit tax rules (replacing the legacy 10%). */
 async function taxedProperty(units = 2) {

@@ -18,6 +18,10 @@
 	const hotel = $derived(data.hotel.property);
 	// svelte-ignore state_referenced_locally
 	let draft = $state(loadDraft(data.slug));
+	// Prefilled once and editable: the guest may book for someone else.
+	// svelte-ignore state_referenced_locally
+	const account = data.account;
+	if (account) for (const key of ['firstName', 'lastName', 'email'] as const) draft.guest[key] ||= account[key];
 	let view = $state<AvailabilityView | null>(null);
 	let kept = $state<AvailabilityOffer[]>([]);
 	let error = $state<ApiError | null>(null);
@@ -168,7 +172,9 @@
 			await goto(appPath(stepPath(data.slug, 'done')), { replaceState: true });
 		} else if (!left) {
 			const details = r.error.details as { expired?: unknown; bookedCode?: unknown } | null | undefined;
-			if (typeof details?.bookedCode === 'string') await alreadyBooked(details.bookedCode);
+			// Signed out meanwhile: the draft and the hold stay for the return to checkout.
+			if (r.error.code === 'UNAUTHENTICATED') await goto(appPath(`/book/${data.slug}/account?next=checkout`), { invalidateAll: true, replaceState: true });
+			else if (typeof details?.bookedCode === 'string') await alreadyBooked(details.bookedCode);
 			else if (details?.expired) deadline = Date.now();
 			else if (isSoldOut(r.error)) await backToHotel(r.error.message);
 			else {

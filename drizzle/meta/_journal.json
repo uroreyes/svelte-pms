@@ -78,6 +78,13 @@
       "when": 1798228310532,
       "tag": "0010_booking_holds",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798233050588,
+      "tag": "0011_guest_accounts",
+      "breakpoints": true
     }
   ]
 }

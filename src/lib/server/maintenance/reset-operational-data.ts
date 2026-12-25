@@ -11,6 +11,7 @@ export const LOCKED_TABLES = [
 	'reservation_night',
 	'folio',
 	'booking',
+	'guest_account',
 	'guest',
 	'room_block',
 	'channel_outbox',
@@ -34,6 +35,7 @@ export interface ResetCounts {
 	reservationNights: number;
 	reservations: number;
 	bookings: number;
+	guestAccounts: number;
 	guests: number;
 	roomBlocks: number;
 	channelOutbox: number;
@@ -96,6 +98,7 @@ const SCOPES: readonly Scope[] = [
 	},
 	{ key: 'reservations', table: 'reservation', where: (p) => sql`property_id = ${p}` },
 	{ key: 'bookings', table: 'booking', where: (p) => sql`property_id = ${p}` },
+	{ key: 'guestAccounts', table: 'guest_account', where: (p) => sql`property_id = ${p}` },
 	{ key: 'guests', table: 'guest', where: (p) => sql`property_id = ${p}` },
 	{ key: 'roomBlocks', table: 'room_block', where: (p) => sql`property_id = ${p}` },
 	{ key: 'channelOutbox', table: 'channel_outbox', where: (p) => sql`property_id = ${p}` },
@@ -287,6 +290,7 @@ const COUNT_KEYS: readonly (keyof ResetCounts)[] = [
 	'reservationNights',
 	'reservations',
 	'bookings',
+	'guestAccounts',
 	'guests',
 	'roomBlocks',
 	'channelOutbox',
