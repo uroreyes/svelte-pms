@@ -7,6 +7,7 @@ export const UploadPhoto = command<{ photoId: string }>()({
 	name: 'setup.uploadPhoto',
 	path: '/api/setup/photos',
 	permission: 'setup.manage',
+	idempotent: true,
 	input: z.object({
 		/** null = hotel gallery. */
 		roomTypeId: id.nullable(),

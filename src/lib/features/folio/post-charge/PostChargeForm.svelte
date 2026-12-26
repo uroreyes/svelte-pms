@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { CHARGE_CATEGORIES } from '$lib/shared/domain/enums';
 	import { formatMoney, priceLine } from '$lib/shared/domain/money';
+	import { randomUuid } from '$lib/shared/domain/uuid';
 	import { createAction } from '$lib/shared/ui/action.svelte';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import MoneyInput from '$lib/shared/ui/MoneyInput.svelte';
@@ -54,7 +55,7 @@
 				: mode === 'custom'
 					? ({ kind: 'custom', category: category === 'ROOM' ? 'OTHER' : category, description, unitPriceCents: priceCents!, taxable } as const)
 					: ({ kind: 'discount', description, amountCents: priceCents! } as const);
-		const tempId = crypto.randomUUID();
+		const tempId = randomUuid();
 		onOptimistic?.({ tempId, folioId, description: preview.description, quantity, totalCents: preview.totalCents });
 		const result = await action.run({ folioId, quantity, line: line as never });
 		onSettled?.(tempId, result !== null);

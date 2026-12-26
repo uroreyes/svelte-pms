@@ -6,6 +6,7 @@ export const CreateReservation = command<{ reservationId: string; confirmationCo
 	name: 'reservations.create',
 	path: '/api/reservations',
 	permission: 'reservations.manage',
+	idempotent: true,
 	input: z.object({
 		roomTypeId: id,
 		checkIn: isoDate,

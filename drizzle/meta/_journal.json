@@ -85,6 +85,13 @@
       "when": 1798233050588,
       "tag": "0011_guest_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798241060271,
+      "tag": "0012_idempotency_key",
+      "breakpoints": true
     }
   ]
 }

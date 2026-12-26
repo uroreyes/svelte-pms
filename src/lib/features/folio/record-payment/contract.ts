@@ -7,5 +7,6 @@ export const RecordPayment = command<{ paymentId: string; balanceCents: number }
 	name: 'folio.recordPayment',
 	path: '/api/folio/payments',
 	permission: 'folio.manage',
+	idempotent: true,
 	input: z.object({ folioId: id, method: z.enum(PAYMENT_METHODS), amountCents: positiveCents, referenceNo: optionalText(80) })
 });

@@ -2,14 +2,15 @@
  * Transport-agnostic execution of slices. Used by HTTP adapters, scripts and tests,
  * so authorization + validation + transaction boundaries are identical everywhere.
  */
-import type { z } from 'zod';
+import { z } from 'zod';
 import type { CommandContract, ParsedInputOf, QueryContract, ResultOf } from '$lib/shared/cqrs/contract';
 import type { PermissionKey } from '$lib/shared/domain/permissions';
 import type { GuestAccount } from '../auth/guest-session';
 import type { DB, Executor, Tx } from '../db/client';
 import { loadPermissions } from '../domain/permissions';
 import type { Actor } from './actor';
-import { DomainError, forbidden, unauthenticated } from './errors';
+import { DomainError, forbidden, invalid, unauthenticated } from './errors';
+import { claimIdempotencyKey } from './idempotency';
 import { recordAudit } from '../audit/record';
 
 export interface QueryCtx {
@@ -91,14 +92,20 @@ export async function executeCommand<C extends CommandContract>(
 	contract: C,
 	handler: CommandHandler<C>,
 	raw: unknown,
-	ctx: { db: DB; actor: Actor | null; now?: Date }
+	ctx: { db: DB; actor: Actor | null; now?: Date; idempotencyKey?: string | undefined }
 ): Promise<ResultOf<C>> {
 	const { actor, permissions } = await authorize(contract, ctx.actor, ctx.db);
 	const input = parseInput(contract.input, raw) as ParsedInputOf<C>;
 	const now = ctx.now ?? new Date();
+	const key = contract.idempotent ? ctx.idempotencyKey : undefined;
+	if (key !== undefined && !z.uuid().safeParse(key).success) throw invalid('Invalid Idempotency-Key header');
 	return ctx.db.transaction(async (tx) => {
+		// Claimed before the handler takes any domain lock.
+		const claim = key === undefined ? undefined : await claimIdempotencyKey(tx, { actor, key, command: contract.name, input });
+		if (claim && 'replay' in claim) return claim.replay as ResultOf<C>;
 		const result = await handler(input, { db: tx, actor, permissions, now });
 		await recordAudit(tx, { command: contract.name, actor, input, result, now });
+		await claim?.save(result);
 		return result;
 	});
 }

@@ -277,6 +277,26 @@ export const bookingHoldRoom = pgTable(
 	]
 );
 
+/** Staff command retry guard (opt-in per contract). Rows expire after 24 h; deleted per actor on claim. */
+export const idempotencyKey = pgTable(
+	'idempotency_key',
+	{
+		propertyId: uuid('property_id')
+			.notNull()
+			.references(() => property.id, { onDelete: 'cascade' }),
+		actorUserId: uuid('actor_user_id')
+			.notNull()
+			.references(() => staffUser.id, { onDelete: 'cascade' }),
+		/** Client-supplied Idempotency-Key header (UUID). No default. */
+		key: uuid('key').notNull(),
+		requestHash: text('request_hash').notNull(),
+		/** Ack only (ids, codes, counts). No PII. */
+		result: jsonb('result'),
+		createdAt: createdAt()
+	},
+	(t) => [primaryKey({ columns: [t.propertyId, t.actorUserId, t.key] })]
+);
+
 export const guest = pgTable(
 	'guest',
 	{

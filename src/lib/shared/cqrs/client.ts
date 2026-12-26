@@ -42,10 +42,19 @@ export function toSearchParams(params: Record<string, unknown>): URLSearchParams
 	return qs;
 }
 
-export function send<C extends CommandContract>(contract: C, input: InputOf<C>, f: Fetch = fetch): Promise<ApiResult<ResultOf<C>>> {
+export function send<C extends CommandContract>(
+	contract: C,
+	input: InputOf<C>,
+	f: Fetch = fetch,
+	idempotencyKey?: string
+): Promise<ApiResult<ResultOf<C>>> {
 	return request(f, appPath(contract.path), {
 		method: 'POST',
-		headers: { 'content-type': 'application/json', accept: 'application/json' },
+		headers: {
+			'content-type': 'application/json',
+			accept: 'application/json',
+			...(idempotencyKey === undefined ? {} : { 'idempotency-key': idempotencyKey })
+		},
 		body: JSON.stringify(input)
 	});
 }

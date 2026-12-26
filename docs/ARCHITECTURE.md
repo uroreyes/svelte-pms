@@ -232,3 +232,14 @@ OPTIONS:
 RECOMMENDATION: A — works without any outside service.
 CONSEQUENCE: Browsing and holds stay public; CreateBooking requires a guest session. Email is not proven at signup, so accounts never match bookings by address. No outbox: a failed mail is lost until resent. No per-account lockout (PR-26). Guest data is in PR-22 erasure scope.
 ```
+
+```text
+DECISION: Idempotency keys for staff commands that are unsafe to retry
+STATUS: accepted (2026-12-26)
+CONTEXT: A lost response or double submit could post money, a reservation or a tax rule twice.
+OPTIONS:
+  A. Per-command unique constraints — no new table; identical repeats are legitimate, so nothing natural to constrain
+  B. Contracts marked `idempotent: true` take an Idempotency-Key, claimed in the command's transaction
+RECOMMENDATION: B — one mechanism, and only the eight commands that need it store request hashes.
+CONSEQUENCE: A new unsafe command must set the flag, and its input must not contain values derived from the read model. Keys live in tab memory and are kept 24 h.
+```

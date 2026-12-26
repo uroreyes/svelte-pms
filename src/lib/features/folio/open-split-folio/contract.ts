@@ -6,6 +6,7 @@ export const OpenSplitFolio = command<{ folioId: string }>()({
 	name: 'folio.openSplit',
 	path: '/api/folio/split',
 	permission: 'folio.manage',
+	idempotent: true,
 	input: z.object({
 		reservationId: id,
 		label: shortText(40),

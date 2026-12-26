@@ -35,6 +35,8 @@ interface ContractBase<S extends z.ZodType, R> {
 
 export interface CommandContract<S extends z.ZodType = z.ZodType, R = unknown> extends ContractBase<S, R> {
 	readonly kind: 'command';
+	/** Client sends an Idempotency-Key; a replay returns the stored ack. Ack must carry no PII or secrets; input no passwords. */
+	readonly idempotent?: true;
 }
 
 export interface QueryContract<S extends z.ZodType = z.ZodType, R = unknown> extends ContractBase<S, R> {
@@ -52,6 +54,7 @@ interface Definition<S extends z.ZodType> {
 	path: string;
 	input: S;
 	permission: PermissionKey | 'public' | 'authenticated';
+	idempotent?: true;
 }
 
 /** `export const PostCharge = command<{ itemId: string }>()({ name, path, input })` */
@@ -61,7 +64,8 @@ export function command<R>() {
 		name: def.name,
 		path: def.path,
 		input: def.input,
-		permission: def.permission
+		permission: def.permission,
+		idempotent: def.idempotent
 	});
 }
 

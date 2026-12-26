@@ -7,6 +7,7 @@ export const UpsertTaxRule = command<{ taxRuleId: string }>()({
 	name: 'setup.upsertTaxRule',
 	path: '/api/setup/tax-rules',
 	permission: 'setup.manage',
+	idempotent: true,
 	input: z
 		.object({
 			id: id.optional(),

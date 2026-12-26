@@ -34,7 +34,8 @@
 			amountCents: fixed ? (form.amountCents ?? 0) : 0,
 			appliesTo: fixed ? 'ROOM' : form.appliesTo,
 			inclusive: !fixed && form.inclusive,
-			sortOrder: rules.length
+			// Constant: a retry must send the same input even if the list has reloaded.
+			sortOrder: 100
 		});
 		if (ok) form = { ...form, name: '', amountCents: null };
 	}

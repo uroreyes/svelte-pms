@@ -5,6 +5,11 @@
 import { invalidate, invalidateAll } from '$app/navigation';
 import { send } from '$lib/shared/cqrs/client';
 import type { ApiError, CommandContract, InputOf, ResultOf } from '$lib/shared/cqrs/contract';
+import { pendingKey } from '$lib/shared/cqrs/pending-keys';
+
+const UNCONFIRMED =
+	'We could not confirm this was saved. Try again today without changing anything — it will not be recorded twice. If you change it, check the records first.';
+const REPLAYED = 'Your earlier attempt had already saved this, so it was not recorded again.';
 
 export function createAction<C extends CommandContract>(contract: C, opts: { invalidates?: string[] } = {}) {
 	let pending = $state(false);
@@ -24,13 +29,17 @@ export function createAction<C extends CommandContract>(contract: C, opts: { inv
 			pending = true;
 			error = null;
 			try {
-				const result = await send(contract, input);
+				const retry = contract.idempotent ? pendingKey(contract.name, input) : undefined;
+				const result = await send(contract, input, undefined, retry?.key);
 				if (!result.ok) {
-					error = result.error;
+					const unconfirmed = retry && (result.error.code === 'NETWORK' || result.error.code === 'INTERNAL');
+					error = unconfirmed ? { ...result.error, message: UNCONFIRMED } : result.error;
 					return null;
 				}
+				retry?.settle();
 				if (opts.invalidates) await Promise.all(opts.invalidates.map((dep) => invalidate(dep)));
 				else await invalidateAll();
+				if (retry && (result.data as { replayed?: boolean }).replayed) error = { code: 'CONFLICT', message: REPLAYED };
 				return result.data;
 			} finally {
 				pending = false;

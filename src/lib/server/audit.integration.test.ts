@@ -35,7 +35,9 @@ beforeAll(() => {
 });
 afterAll(async () => close?.());
 
-const ctx = (f: Fixture) => ({ db, actor: f.admin, now: NOW });
+// Distinct occurredAt per command: events() orders by it.
+let tick = 0;
+const ctx = (f: Fixture) => ({ db, actor: f.admin, now: new Date(NOW.getTime() + tick++) });
 const events = (f: Fixture) => db.select().from(auditEvent).where(eq(auditEvent.propertyId, f.propertyId)).orderBy(auditEvent.occurredAt);
 async function code(p: Promise<unknown>) {
 	const e = await p.then(() => null, (x: unknown) => x);

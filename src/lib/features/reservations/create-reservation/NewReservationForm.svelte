@@ -28,6 +28,7 @@
 	let guest = $state({ firstName: '', lastName: '', email: '', phone: '' });
 	let notes = $state('');
 	const create = createAction(CreateReservation, { invalidates: [] });
+	let replayedId = $state<string | null>(null);
 	const chosen = $derived(offers?.offers.find((o) => o.key === offerKey && o.bookable));
 
 	async function search(e?: SubmitEvent) {
@@ -44,6 +45,7 @@
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		if (!chosen) return;
+		replayedId = null;
 		const result = await create.run({
 			roomTypeId: chosen.roomTypeId,
 			ratePlanId: chosen.ratePlanId,
@@ -55,7 +57,12 @@
 			notes: notes || undefined,
 			roomUnitId: chosen.roomTypeId === initial.roomTypeId ? initial.roomUnitId : undefined
 		});
-		if (result) await goto(appPath(`/reservations/${result.reservationId}`));
+		if (!result) return;
+		if (!create.error) return goto(appPath(`/reservations/${result.reservationId}`));
+		// Replay: stay here so the note is read, and empty the form so it is not sent again.
+		replayedId = result.reservationId;
+		guest = { firstName: '', lastName: '', email: '', phone: '' };
+		notes = '';
 	}
 
 	$effect(() => {
@@ -100,7 +107,10 @@
 			<div><label class="label" for="nr-em">Email</label><input id="nr-em" class="input" type="email" bind:value={guest.email} maxlength="254" /></div>
 			<div><label class="label" for="nr-ph">Phone</label><input id="nr-ph" class="input" bind:value={guest.phone} maxlength="40" /></div>
 			<div class="sm:col-span-2"><label class="label" for="nr-no">Notes</label><textarea id="nr-no" class="input" rows="2" bind:value={notes} maxlength="1000"></textarea></div>
-			<div class="sm:col-span-2"><ErrorNote error={create.error} /></div>
+			<div class="sm:col-span-2">
+				<ErrorNote error={create.error} />
+				{#if replayedId}<a class="text-sm text-brand-700 hover:underline" href={appPath(`/reservations/${replayedId}`)}>Open the saved reservation</a>{/if}
+			</div>
 			<div class="flex items-center justify-between sm:col-span-2">
 				<span class="text-sm text-slate-600">
 					{chosen.name} ({chosen.plan.name}) · subtotal {formatMoney(chosen.quote.subtotalCents, offers.property.currency)} + tax {formatMoney(chosen.quote.taxCents, offers.property.currency)}

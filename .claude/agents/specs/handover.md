@@ -1,61 +1,88 @@
-# Handover — guest accounts: log in or sign up before booking
+# Handover — staff-side idempotency (no double posting on retry)
+
+## Questions (ask once; recommendations are what is planned)
+
+- **Q1 Scope.** Besides the four listed (payments, refunds, POS charges, front-desk reservations), four more staff commands repeat on retry: open split folio, new tax rule (duplicate rule = **tax charged twice** on later postings), photo upload, photo move. **Recommend cover all eight** (one line each in P4). "No" drops those lines from P4 and their cases from P6.
+- **Q2 Page reload.** The retry key lives in the browser tab's memory. After a full reload, closed tab or another device, pressing again is a new action. **Recommend accept:** a reload shows the real ledger first. "No" = keys in sessionStorage (small change to P2).
+
+## Deps (approval required)
+
+None. No new npm packages or images.
 
 ## Header
 
-- **Scope:** user request 2026-12-26. Browse and hold without login; checkout and booking need a guest account (email + password, no social). SMTP from env for email confirmation + forgot password; Mailpit for dev/test. No booking-confirmation emails (PR-13 stays open). Touches PR-14, PR-22, PR-26; closes none. Previous plan: `handover-holds.md` (built, 440/440, uncommitted).
-- **Baseline:** working tree as it is. Never restore from HEAD.
-- **Migration:** `0011_guest_accounts` (no hand-written SQL).
-- **New routes:** `/book/[property]/account`, `/account/reset`, `/account/verify`. **Nav:** "Log in" / "My account" on the booking layout.
-- **New contract (1):** `bookingEngine.myBookings` `GET /api/public/my-bookings` (Q2). Access test 67 -> 68.
-- **Audit labels:** none. **PII_KEYS:** none (passwords and tokens never pass through an executor, so never reach `recordAudit`).
-- **Skills used:** brainstorming, writing-and-executing-plans.
-- **Security-sensitive:** P2, P3, P4, P5, P6, P7, P10, P11.
-- **Deps (approval required):** see Deps.
+- **Scope:** user request 2026-12-26; Obsidian `pending-idempotency.md`; "option B" from `handover-holds.md`, narrowed to opt-in per contract. Related PR-12 only by mention; **no PR item is closed**. Previous plan: `handover-guest-accounts.md`.
+- **Baseline:** working tree as it is. It holds an unrelated uncommitted refactor (`booking-engine/session.svelte.ts`, `session.test.ts`, three `/book` pages): do not edit those files, never restore from HEAD.
+- **Migration:** `0012_idempotency_key` (no hand-written SQL).
+- **New routes / pages / nav / contracts:** none. **Audit labels:** none. **PII_KEYS:** none. Access test unchanged.
+- **Skills used:** writing-and-executing-plans.
+- **Security-sensitive:** P3 (replay of stored results, tenant/actor scoping).
+
+## Staff commands: safe to retry today?
+
+Paths relative to `src/lib/features/` unless noted. "handler" = `handler.server.ts`.
+
+### NOT safe (get a key)
+
+| Command | What a retry does | Evidence |
+| --- | --- | --- |
+| `folio.recordPayment` | Partial payment posts twice. Full-balance retry is refused with a misleading "exceeds the balance" | `folio/record-payment/handler:11,15` |
+| `folio.refundPayment` | Partial refund posts twice while refundable remains | `folio/refund-payment/handler:10-12` |
+| `folio.postCharge` | Second charge. No guard | `folio/post-charge/handler:40` |
+| `reservations.create` | Second reservation, second room consumed (with a chosen room the exclusion constraint blocks it) | `src/lib/server/domain/reservations.ts:128,145` |
+| `folio.openSplit` | Second split folio (up to 5) | `folio/open-split-folio/handler:13,15` |
+| `setup.upsertTaxRule` (create) | Duplicate tax rule; no unique index | `setup/upsert-tax-rule/handler:19-22`; `drizzle/0003…sql:87` |
+| `setup.uploadPhoto` | Duplicate photo | `setup/upload-photo/handler:33-36` |
+| `setup.updatePhoto` (`move`) | Relative move applied twice | `setup/update-photo/handler:24-29` |
+
+### Already safe (no change)
+
+| Command | Why | Evidence |
+| --- | --- | --- |
+| `folio.voidItem`, `folio.transferItem` | Already-reversed check under folio lock + unique index | `server/domain/folio.ts:127-128`; `schema.ts:451` |
+| `folio.voidPayment` | Sibling check under folio lock + unique index | `folio/void-payment/handler:11`; `schema.ts:478` |
+| `folio.postRoomCharges`, `folio.nightAudit` | Posted nights skipped | `server/domain/folio.ts:174,187`; `server/pms.integration.test.ts:213` |
+| `folio.updateBilling` | Sets values | `folio/update-folio-billing/handler:11-14` |
+| `frontDesk.checkIn` / `checkOut` | Status check under reservation lock; checkout payments share that tx | `front-desk/check-in/handler:22`; `check-out/handler:52` |
+| `reservations.cancel` / `markNoShow` | Status check | `server/domain/reservations.ts:187,195` |
+| `reservations.modify` | Absolute target values | `reservations/modify-reservation/handler:28-34` |
+| `reservations.moveRoom` | "Guest is already in that room" | `reservations/move-room/handler:21` |
+| `reservations.assignRoom` | Sets value | `reservations/assign-room/handler:13` |
+| `reservations.blockRoom` / `unblockRoom` | Overlap check under unit lock / row locked then deleted | `block-room/handler:18,34`; `unblock-room/handler:16-17` |
+| `setup.createRoomType`, `createRoomUnit`, `upsertCatalogItem`, `upsertRatePlan` | Unique indexes (tx rolls back) | `schema.ts:166,210,510,634` |
+| `setup.updateRoomType`, `updatePropertySettings`, `deletePhoto` | Sets values / not found | `update-room-type/handler:8-12`; `delete-photo/handler:15` |
+| `inventory.setDaily`, `bulkUpdate`, `bulkUpdateRatePlan` | Absolute values / upsert | `inventory/apply-patch.server.ts:29`; `bulk-update-rate-plan/handler:22-31` |
+| `housekeeping.setRoomStatus` | Sets value | `housekeeping/set-room-status/handler:8-11` |
+| `staff.create` / `update` / `resetPassword` | Unique email / sets values | `staff/create-staff-user/handler:23-25` |
+| `access.savePermissions` | Replace under lock | `access/save-permissions/handler:14-26` |
+| `account.changePassword` | Second try fails on current password | `account/change-password/handler:16` |
+| `channels.upsertMapping` | Unique `NULLS NOT DISTINCT` | `drizzle/0003…sql:92-93` |
+| `channels.syncIcal` (NonTx) | Known refs skipped + unique `external_ref` | `channels/sync-ical/handler:43-53`; `schema.ts:345` |
+| `channels.processOutbox` (NonTx) | `SKIP LOCKED` claim, rows marked SENT | `channels/process-outbox/handler:27,43` |
+
+Some safe commands show an error on retry although the first try worked. Not changed.
 
 ## Design (binding)
 
-DECISION: where auth runs
-- A. SvelteKit form actions (like staff `/login`) calling `server/auth/guest-account.ts`. Built-in origin CSRF check, sets cookies.
-- B. CQRS commands. Needs new cookie-setting adapters; emails and tokens would hit the audit path.
+DECISION: where idempotency lives
+- A. Opt-in flag `idempotent: true` on the contract; `executeCommand` claims the key in the command's own transaction. One table.
+- B. Every command. Would store SHA-256 of inputs holding passwords (`staff.*`, `account.changePassword`): offline guessable.
+- C. Per-handler client ids (like `holdId`). New column and code per command.
 - RECOMMEND: A.
-
-DECISION: enforcement
-- A. `account` passed into public executor ctx; `createBooking` throws `unauthenticated()` without one.
-- B. Guard in the route adapter. Bypassed by any other executor caller.
-- RECOMMEND: A.
-
-DECISION: mail delivery
-- A. Send after commit, fire-and-forget; guest retries with "resend" / "forgot password".
-- B. Outbox + worker. No scheduler exists (PR-05) and the raw token would be stored at rest.
-- RECOMMEND: A.
-
-DECISION: account scope
-- A. Per property (`unique(property_id, email)`), matches tenant isolation.
-- B. Global across hotels. Mixes tenants.
-- RECOMMEND: A.
-
-Rules:
 
 | Topic | Rule |
 | --- | --- |
-| Public without login | hotel, search, calendar, hold, confirmation lookup ("Find my booking"), photos |
-| Needs guest session | `bookingEngine.book`, `bookingEngine.myBookings`, checkout page |
-| Staff vs guest | Separate tables, cookie (`pms_guest`), `locals.guestAccount`. Neither token resolves as the other. No permission keys |
-| Cookie | httpOnly, SameSite=Lax, `secure` when https, `path: cookiePath(appBase())`, 7 days fixed. One per browser: logging in at hotel B signs out hotel A (`shortcut:` comment) |
-| Own bookings | `booking.guest_account_id` set only at signed-in booking. Never matched by email |
-| Guest contact | Prefilled from account, editable (booking for someone else) |
-| Replay | `requestHash = sha256(JSON.stringify([accountId, input]))`. Auth check runs before hold replay. Session lost after a lost response: log in, checkout's hold call returns `bookedCode` (unchanged) |
-| Hold | Untouched by login; timer never extended; shown on the account page |
-| Passwords | `hashPassword` / `verifyPassword` reused; 8-200 chars; dummy-hash timing equaliser on unknown email |
-| Tokens | 32 random bytes; SHA-256 stored; VERIFY 24 h, RESET 1 h; single use by `DELETE ... RETURNING`; a new request replaces the old one |
-| Links | Built from `APP_URL` only, never Host. Token in the URL fragment (`#t=`), so not in access logs. GET never consumes; the guest presses a button (mail scanners) |
-| Reset | Sets password, marks email verified, deletes all the account's sessions and tokens. No auto-login |
-| Enumeration | Login: `Invalid email or password.` Forgot: always the same answer, work not awaited. Signup says the email exists (Q3) |
-| Rate limits (per IP) | signup 5/10 min · login 10/5 min · forgot 5/10 min · token submit 10/5 min. Plus mail per address 3/hour (silently dropped) |
-| CSRF | Form actions: SvelteKit origin check (default). JSON API: needs `application/json`. SameSite=Lax. No token added |
-| Mail off (`SMTP_URL`, `MAIL_FROM`, `APP_URL` not all set and valid) | Signup, login, booking work. No tokens created, no verify banner, "Forgot password?" hidden, reset page says `Password reset is not available online. Please contact the hotel.` |
-| Mail content | Plain text, fixed wording + hotel name + link. No guest-typed text (stops phishing through our sender) |
-| Logging | Never log form data, tokens or links. Mail failure logs `e.code` only |
+| Transport | Header `Idempotency-Key` (UUID). Optional: without it, behaviour is as today (scripts, seed, tests, old tabs) |
+| Key lifecycle (client) | Same command + same input keeps its key until the server answers `ok`. Success drops it, so a deliberate identical payment gets a new key and posts. Module-level map: survives component remount and in-app navigation |
+| Replay | Original ack + `replayed: true`. No handler run, no writes, no audit row. UI says it was not recorded again (covers a later, intended repeat of an unconfirmed action: user sees the note and submits again) |
+| Failures | Claim is in the same tx, so a failed command stores nothing; same key runs again |
+| Concurrency | `INSERT … ON CONFLICT DO NOTHING` waits on the other tx: winner commits → loser replays; winner rolls back → loser runs. Claim is taken before any domain lock |
+| Different payload or command, same key | 409 |
+| Scope | PK `(property_id, actor_user_id, key)`; permission is re-checked before replay |
+| Stored | `sha256(JSON.stringify([command, parsed input]))` + ack (ids, cents, confirmation code). No guest text, no PII in results |
+| Retention | 24 h (DB clock). Each claim deletes that actor's older rows. No job |
+| Audit | Unchanged; the key is not recorded |
+| Reset script | Unchanged: transient rows, no FK to deleted tables (as with `booking_hold`) |
 
 ## Packages
 
@@ -67,263 +94,130 @@ P1: {
   model: haiku
   skills: [writing-and-executing-plans, verification-before-completion]
   signatures:
-    export const guestAccount = pgTable('guest_account'):
-      id pk() · propertyId → property.id notNull · email text notNull · firstName · lastName · passwordHash text notNull ·
-      emailVerifiedAt timestamptz null · createdAt
-      uniqueIndex guest_account_property_email_uq (propertyId, email); check guest_account_email_lower: email = lower(email)
-    export const guestSession = pgTable('guest_session'): id text pk (sha256) · accountId → guestAccount.id onDelete cascade notNull · expiresAt · createdAt
-      index guest_session_account_idx (accountId)
-    export const guestToken = pgTable('guest_token'): id text pk (sha256) · accountId → guestAccount.id onDelete cascade notNull ·
-      purpose text notNull · expiresAt · createdAt
-      check guest_token_purpose_ck: purpose IN ('VERIFY','RESET'); index guest_token_account_idx (accountId)
-    booking add: guestAccountId uuid 'guest_account_id' → guestAccount.id (nullable); index booking_guest_account_idx
-  data: existing bookings keep NULL. Declare guestAccount before booking.
-  acceptance: typecheck; generated SQL has 3 tables, 1 column, checks, indexes; no change to other tables
-  tests: P13
+    export const idempotencyKey = pgTable('idempotency_key'):
+      propertyId 'property_id' → property.id (onDelete cascade) notNull
+      actorUserId 'actor_user_id' → staffUser.id (onDelete cascade) notNull
+      key uuid 'key' notNull (client-supplied, no default)
+      requestHash 'request_hash' text notNull · result jsonb 'result' null · createdAt createdAt()
+      primaryKey (propertyId, actorUserId, key)
+  data: new empty table
+  acceptance: typecheck; generated SQL creates only this table, its PK and 2 FKs
+  tests: P6
 }
 
 P2: {
-  kind: ops                      # one concern: SMTP transport + config
-  files: [src/lib/server/mail.ts, src/lib/server/mail.test.ts, src/lib/server/config.ts, docker-compose.yml, .env.example]
-  depends_on: []                 # needs nodemailer installed (orchestrator)
+  kind: domain-kernel            # pure, isomorphic: flag + key lifecycle
+  files: [
+    src/lib/shared/cqrs/contract.ts, src/lib/shared/cqrs/pending-keys.ts, src/lib/shared/cqrs/pending-keys.test.ts,
+    src/lib/shared/domain/uuid.ts, src/lib/features/booking-engine/wizard.ts
+  ]
+  depends_on: []
   model: haiku
   skills: [writing-and-executing-plans, vitest-testing, verification-before-completion]
   signatures:
-    mail.ts:
-      export type Mailer = (m: { to: string; subject: string; text: string }) => Promise<void>
-      export interface GuestMail { send: Mailer; appUrl: string }
-      export function mailSettings(env: Record<string, string | undefined>): { url: string; from: string; appUrl: string } | null
-        # all of SMTP_URL, MAIL_FROM, APP_URL; APP_URL http(s), trailing slash stripped (it includes any BASE_PATH)
-      export function smtpMailer(url: string, from: string): Mailer      # nodemailer.createTransport(url)
-    config.ts: export function guestMail(): GuestMail | null            # memoized; partly set or bad APP_URL → one console.warn (variable names only), null
-    compose:
-      mailpit: image axllent/mailpit:v1.35.1 · profiles: ['mail'] · ports: ['127.0.0.1:8025:8025'] · restart: unless-stopped
-      app.environment add: SMTP_URL: ${SMTP_URL:-} · MAIL_FROM: ${MAIL_FROM:-} · APP_URL: ${APP_URL:-}
-    .env.example: the three variables empty; commented dev values COMPOSE_PROFILES=mail, SMTP_URL=smtp://mailpit:1025,
-      MAIL_FROM=no-reply@pms.test, APP_URL=http://localhost:8088; production note: smtps:// or ?requireTLS=true
-  security: SMTP_URL holds credentials: never log it
-  acceptance: without the variables the stack boots and behaves as mail off; default `up` starts no mailpit
-  tests: mail.test.ts: missing each variable → null; non-http APP_URL → null; trailing slash stripped
+    contract.ts: Definition add `idempotent?: true`; CommandContract add `readonly idempotent?: true`;
+      command() MUST copy def.idempotent (it lists fields one by one). Comment: ack must carry no PII or secrets; input no passwords
+    uuid.ts: export function randomUuid(): string     # move the body of wizard.ts newHoldId() verbatim (getRandomValues; randomUUID is absent on plain-http LAN)
+    wizard.ts: newHoldId stays exported under that name (re-export of randomUuid); session.svelte.ts imports it — do not edit that file
+    pending-keys.ts:
+      export function pendingKey(command: string, input: unknown): { key: string; settle(): void }
+        # module-level Map<`${command} ${JSON.stringify(input)}`, key>; reuse until settle() deletes that one entry
+  acceptance: typecheck; wizard.test.ts passes unmodified
+  tests: pending-keys.test.ts: same input before settle → same key; after settle → new key; other input or command → other key;
+    settling B keeps A's key; key passes z.uuid()
 }
 
 P3: {
-  kind: domain-kernel            # guest sessions
-  files: [src/lib/server/auth/session.ts, src/lib/server/auth/guest-session.ts]
-  depends_on: [P1]
+  kind: domain-kernel            # CQRS kernel
+  files: [src/lib/server/cqrs/idempotency.ts, src/lib/server/cqrs/execute.ts, src/lib/server/cqrs/endpoint.ts]
+  depends_on: [P1, P2]
   model: sonnet
   skills: [writing-and-executing-plans, verification-before-completion]
   signatures:
-    session.ts: export the existing hashToken; export const newToken = () => randomBytes(32).toString('base64url'); createSession uses it (behaviour unchanged)
-    guest-session.ts:
-      export const GUEST_COOKIE = 'pms_guest'; export const GUEST_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000
-      export interface GuestAccount { accountId; propertyId; propertySlug; firstName; lastName; email: string; emailVerified: boolean }
-      createGuestSession(db: Executor, accountId: string, now = new Date()): Promise<string>      # token; deletes expired rows
-      resolveGuestSession(db: DB, token: string | undefined, now = new Date()): Promise<GuestAccount | null>   # token <= 128 chars, unexpired, join account + property
-      revokeGuestSession(db: DB, token: string): Promise<void>
-  acceptance: typecheck; staff tests unchanged
-  tests: P13
+    idempotency.ts:
+      export async function claimIdempotencyKey(tx: Tx, args: { actor: Actor; key: string; command: string; input: unknown }):
+        Promise<{ replay: object } | { save: (result: unknown) => Promise<void> }>
+      order: 1 delete rows of (actor.propertyId, actor.userId) with created_at < now() - interval '24 hours'
+             2 insert { …, requestHash } onConflictDoNothing returning → inserted: return save (update result by PK)
+             3 else select by PK → hash differs → conflict; else { replay: { ...result, replayed: true } }
+    execute.ts: executeCommand ctx add `idempotencyKey?: string | undefined`
+      only when contract.idempotent && ctx.idempotencyKey !== undefined:
+        not z.uuid() → invalid('Invalid Idempotency-Key header')       # includes ''
+        inside the transaction, before the handler: claim; replay → return it (skip handler and recordAudit)
+        after recordAudit: save(result)
+    endpoint.ts: staffCommand passes event.request.headers.get('idempotency-key') ?? undefined
+  data: claim row first, then the handler's own locks (unchanged). No other transaction waits on this table except same actor + key
+  security: authorize() and input parse run before the claim; lookups always by property + actor + key
+  errors: conflict('This request was already used for a different action — reload the page and try again.') · invalid above
+  callers: executeCommand in scripts/night-audit.ts, scripts/seed.ts, maintenance seeders, tests: optional field, no change.
+    executeNonTxCommand, executePublicCommand, staffCommandNoTx: untouched
+  acceptance: typecheck; endpoint.test.ts and existing integration tests pass unmodified
+  tests: P6
 }
 
 P4: {
-  kind: domain-kernel            # account flows
-  files: [src/lib/server/auth/guest-account.ts]
-  depends_on: [P2, P3]
-  model: sonnet
+  kind: contract                 # one line each: `idempotent: true`
+  files: [
+    src/lib/features/folio/record-payment/contract.ts, src/lib/features/folio/refund-payment/contract.ts,
+    src/lib/features/folio/post-charge/contract.ts, src/lib/features/reservations/create-reservation/contract.ts,
+    src/lib/features/folio/open-split-folio/contract.ts, src/lib/features/setup/upsert-tax-rule/contract.ts,
+    src/lib/features/setup/upload-photo/contract.ts, src/lib/features/setup/update-photo/contract.ts
+  ]                              # last four depend on Q1
+  depends_on: [P2]
+  model: haiku
   skills: [writing-and-executing-plans, verification-before-completion]
-  signatures:                    # raw input is Zod-parsed here via parseInput (cqrs/execute); email trimmed + lower-cased
-    registerGuest(db: DB, raw: { property, firstName, lastName, email, password }, now?): Promise<{ token: string; accountId: string }>
-    loginGuest(db: DB, raw: { property, email, password }, now?): Promise<{ token: string }>
-    sendVerification(db: DB, accountId: string, mail: GuestMail, now?): Promise<void>            # no-op when already verified
-    requestPasswordReset(db: DB, raw: { property, email }, mail: GuestMail, now?): Promise<void>  # unknown email → no-op
-    resetPassword(db: DB, raw: { token, password }, now?): Promise<void>
-    verifyEmail(db: DB, raw: { token }, now?): Promise<void>
-  data:
-    - firstName / lastName like guestInput (1-60); password z.string().min(8).max(PASSWORD_MAX_LENGTH), not trimmed
-    - register: one tx: insert onConflictDoNothing on (propertyId, email) → no row = conflict; then session
-    - login: verifyPassword outside the tx; then tx: select account FOR SHARE, password_hash unchanged, else same invalid; createGuestSession
-    - reset: one tx: DELETE token (RESET, unexpired) RETURNING → update account (emailVerifiedAt = coalesce) → delete its sessions and tokens
-    - links: `${appUrl}/book/${slug}/account/verify#t=${token}` and `.../account/reset#t=${token}`
-    - reuse loadPropertyBySlug
-  errors:
-    conflict('An account with this email already exists — log in instead.')
-    invalid('Invalid email or password.') · invalid('This link is invalid or has expired') · notFound('Property')
-  acceptance: rules table rows Passwords, Tokens, Links, Reset, Mail content
-  tests: P13
+  acceptance: typecheck; no name / path / input / result change
+  tests: P6
 }
 
 P5: {
-  kind: domain-kernel            # CQRS + request wiring
-  files: [src/lib/server/cqrs/execute.ts, src/lib/server/cqrs/endpoint.ts, src/hooks.server.ts, src/app.d.ts, src/routes/book/[property]/+layout.server.ts]
-  depends_on: [P3]
-  model: sonnet
+  kind: slice-ui                 # client retry behaviour
+  files: [
+    src/lib/shared/cqrs/client.ts, src/lib/shared/ui/action.svelte.ts,
+    src/lib/features/folio/ui/FolioLedger.svelte, src/lib/features/folio/post-charge/PostChargeForm.svelte
+  ]
+  depends_on: [P2]
+  model: haiku
   skills: [writing-and-executing-plans, verification-before-completion]
   signatures:
-    PublicQueryCtx, PublicCommandCtx add: account?: GuestAccount | null | undefined
-    executePublicQuery / executePublicCommand ctx accept account? and pass it through
-    publicQuery / publicCommand pass account: event.locals?.guestAccount      # endpoint.test.ts builds events without locals
-    App.Locals add: guestAccount: GuestAccount | null
-    hooks: resolve only when the GUEST_COOKIE is present
-    layout.server.ts: load → { account: locals.guestAccount?.propertySlug === params.property ? { firstName, lastName, email, emailVerified } : null }
-  security: no ids or hashes in page data; staff executors and locals.actor untouched
-  acceptance: typecheck; endpoint.test.ts passes unmodified
+    client.ts: send(contract, input, f: Fetch = fetch, idempotencyKey?: string)    # header 'idempotency-key' only when given
+    action.svelte.ts run():
+      retry = contract.idempotent ? pendingKey(contract.name, input) : undefined; send(contract, input, undefined, retry?.key)
+      !ok && retry && code NETWORK | INTERNAL → error.message =
+        'We could not confirm this was saved. Try again without changing anything — it will not be recorded twice. If you change it, check the records first.'
+      ok → retry?.settle(); data.replayed && retry → after invalidation leave
+        error = { code: 'CONFLICT', message: 'Your earlier attempt had already saved this, so it was not recorded again.' }
+        and still return data
+    FolioLedger.svelte onRefund: the amount and reason are typed into prompt(); after a failed refund, prefill both prompts with the
+      failed values for the same paymentId (askReason gets an optional default); clear on success. Else a reworded reason = new refund
+    PostChargeForm.svelte: tempId = randomUuid()      # crypto.randomUUID() throws on plain-http LAN
+  callers (send): hold-cart.ts, book checkout page: fourth arg optional, no change (checkout is in the unrelated refactor — untouched)
+  errors: existing <ErrorNote>
+  acceptance: typecheck; failed post then same button, same values → same header value; after success → new value
+  tests: P2; manual
 }
 
 P6: {
-  kind: handler
-  files: [src/lib/features/booking-engine/create-booking/handler.server.ts]
-  depends_on: [P1, P5]
-  model: sonnet
-  skills: [writing-and-executing-plans, verification-before-completion]
-  signatures:
-    after loadPropertyBySlug, before lockHold: if (account?.propertyId !== p.id) throw unauthenticated()
-    requestHash per rules table; booking insert adds guestAccountId
-  data: lock order unchanged
-  errors: DomainError UNAUTHENTICATED 'Sign in required' (401)
-  acceptance: no session or another property's account → 401, nothing written, no replay ack
-  tests: P13, P14
-}
-
-P7: {
-  kind: contract + handler + route-adapter
-  files: [src/lib/features/booking-engine/get-my-bookings/contract.ts, src/lib/features/booking-engine/get-my-bookings/handler.server.ts, src/routes/api/public/my-bookings/+server.ts]
-  depends_on: [P1, P5]
-  model: haiku
-  skills: [writing-and-executing-plans, verification-before-completion]
-  signatures:
-    export interface MyBookings { currency: string; bookings: { confirmationCode: string; checkIn: string; checkOut: string; totalCents: number; rooms: { roomTypeName: string; status: ReservationStatus }[] }[] }
-    export const GetMyBookings = query<MyBookings>()({ name: 'bookingEngine.myBookings', path: '/api/public/my-bookings', permission: 'public', input: { property: slug regex } })
-    export const GET = publicQuery(GetMyBookings, getMyBookings, { rate: { limit: 30, windowMs: 60_000 } })
-  data: booking.propertyId + guestAccountId = account; newest 20; total = sum reservation.quotedTotalCents (as get-confirmation)
-  errors: unauthenticated() as P6
-  acceptance: only the signed-in account's bookings; same-email anonymous or front-desk bookings never listed
-  tests: P13
-}
-
-P8: {
-  kind: test                     # fixture only
-  files: [src/lib/server/testkit.ts]
-  depends_on: [P1, P3]
-  model: haiku
-  skills: [writing-and-executing-plans, verification-before-completion]
-  signatures: Fixture add: account: GuestAccount        # makeProperty inserts one guest_account (passwordHash 'x', random email)
-  acceptance: typecheck; existing callers of makeProperty unaffected
-}
-
-P9: {
-  kind: ops
-  files: [src/lib/server/maintenance/reset-operational-data.ts]
-  depends_on: [P1]
-  model: haiku
-  skills: [writing-and-executing-plans, verification-before-completion]
-  signatures: ResetCounts add guestAccounts; SCOPES entry { table: 'guest_account', where: property_id } AFTER bookings; add to LOCKED_TABLES and COUNT_KEYS
-  data: sessions and tokens go by cascade (Q4)
-  acceptance: reset test passes (P14)
-}
-
-P10: {
-  kind: page-load + slice-ui     # account page
-  files: [
-    src/routes/book/[property]/account/+page.server.ts, src/routes/book/[property]/account/+page.ts,
-    src/routes/book/[property]/account/+page.svelte
-  ]
-  depends_on: [P2, P4, P5, P7]
-  model: sonnet
-  skills: [writing-and-executing-plans, verification-before-completion]
-  signatures:
-    server: load → { mailEnabled: guestMail() !== null }; actions signup, login, logout, resend (rate limits per rules table)
-      signup/login: set cookie; redirect 303 appPath(next === 'checkout' ? stepPath(slug,'checkout') : `/book/${slug}/account`)
-      DomainError → fail(status, { action, message, email }); never echo the password
-      signup with mail on: void sendVerification(...).catch(log code); resend: same, session required
-      logout: revokeGuestSession + cookies.delete(GUEST_COOKIE, { path })
-    page.ts: { ...data, next: 'checkout' | null, hotel (GetHotel), mine: signed in ? ask(GetMyBookings) ok data : null }; depends('app:my-bookings')
-  rules:
-    - every form uses:enhance (layout has ssr = false); hidden `next`; no other redirect target accepted
-    - signed out: "Log in" and "Create account" side by side (stacked on mobile); "Forgot password?" only when mailEnabled
-    - signed in: name, email, "Confirm your email" + Resend (mailEnabled && !emailVerified), My bookings (empty state), "Continue to checkout" when next, Log out
-    - logout enhance: clearDraft(slug) and clearDone(slug) (P12) — shared computers
-    - hold: draft has holdId, dates and rooms → holdCart on mount, <HoldTimer>, onrefresh = same; bookedCode → confirmation?code=…&booked=1;
-      409 → "Your rooms are no longer held. Choose them again on the hotel page."
-  errors: role="alert" message as on staff login; ErrorNote for hold errors
-  acceptance: autocomplete given-name, family-name, email, current-password, new-password; labelled; fits 390 px and 1263 px
-  tests: manual
-}
-
-P11: {
-  kind: slice-ui                 # link landing pages
-  files: [
-    src/routes/book/[property]/account/reset/+page.server.ts, src/routes/book/[property]/account/reset/+page.svelte,
-    src/routes/book/[property]/account/verify/+page.server.ts, src/routes/book/[property]/account/verify/+page.svelte
-  ]
-  depends_on: [P2, P4, P5]
-  model: haiku
-  skills: [writing-and-executing-plans, verification-before-completion]
-  signatures:
-    reset actions: request (void requestPasswordReset(...).catch(log code); always "If an account exists for that email, we sent a link."), confirm (resetPassword → message + link to account page)
-    verify actions: default → verifyEmail
-  rules: token read from location.hash in onMount into a hidden input; no hash on reset → request form; mail off → the fixed sentence, no form; use:enhance
-  errors: 'This link is invalid or has expired'; rate limit → 429 message
-  acceptance: opening a link consumes nothing; button press does
-  tests: P13 (flows); manual with Mailpit
-}
-
-P12: {
-  kind: slice-ui                 # checkout gate
-  files: [
-    src/routes/book/[property]/checkout/+page.ts, src/routes/book/[property]/checkout/+page.svelte,
-    src/routes/book/[property]/+layout.svelte, src/lib/features/booking-engine/wizard.ts
-  ]
-  depends_on: [P5]
-  model: sonnet
-  skills: [writing-and-executing-plans, verification-before-completion]
-  signatures: export function clearDone(slug: string): void
-  rules:
-    - +page.ts: keep the missingStep redirect first; then (await parent()).account null → redirect 307 appPath(`/book/${slug}/account?next=checkout`)
-      (hotel "Continue" needs no change)
-    - +page.svelte: draft.guest.firstName / lastName / email ||= account values
-    - CreateBooking error code UNAUTHENTICATED → goto(account?next=checkout, { invalidateAll: true }) before other branches; draft and hold stay
-    - layout: third nav link "Log in" or "My account" (data.account), href appPath(`${base}/account`)
-  acceptance: signed out, Continue lands on account page; after login checkout opens with name + email filled and the same countdown
-  tests: manual
-}
-
-P13: {
   kind: test
-  files: [src/lib/server/guest-account.integration.test.ts]
-  depends_on: [P4, P6, P7, P8]        # 0011 applied to the test DB
+  files: [src/lib/server/idempotency.integration.test.ts]
+  depends_on: [P3, P4]           # 0012 applied to the test DB
   model: sonnet
   skills: [writing-and-executing-plans, vitest-testing, slice-integration-testing, verification-before-completion]
-  notes: fake Mailer captures messages (no SMTP, no DB mocks); take the token from the link
   tests:
-    - register: scrypt hash stored, email lower-cased, session id != token; duplicate (also concurrent) → one account, CONFLICT
-    - login: wrong password and unknown email → same VALIDATION message; other property's account not usable
-    - isolation: guest token → resolveSession null; staff token → resolveGuestSession null; expired session → null
-    - tokens: hashed at rest; second use, expired, superseded, wrong purpose → invalid; concurrent reset → one wins
-    - reset: old password fails, new works, earlier sessions dead, emailVerified true; unknown email sends nothing
-    - mail: link starts with appUrl; body has no guest-typed name; verifyEmail sets emailVerifiedAt
-    - book: no account → UNAUTHENTICATED, no rows; other property's account → same; success sets guest_account_id;
-      replay same account → replayed; same holdId other account → CONFLICT with bookedCode; unverified account can book (Q1)
-    - myBookings: only own; a same-email front-desk booking and another account's booking absent; no account → UNAUTHENTICATED
-    - no audit_event contains the password or a token
-  acceptance: file passes
-}
-
-P14: {
-  kind: test                     # mechanical: existing callers
-  files: [
-    src/lib/server/audit.integration.test.ts, src/lib/server/booking-calendar.integration.test.ts,
-    src/lib/server/booking-hold.integration.test.ts, src/lib/server/booking-wizard.integration.test.ts,
-    src/lib/server/pms.integration.test.ts, src/lib/server/pricing.integration.test.ts,
-    src/lib/server/reset-operational-data.integration.test.ts, src/lib/server/access.integration.test.ts
-  ]
-  depends_on: [P6, P7, P8, P9]
-  model: haiku
-  skills: [writing-and-executing-plans, slice-integration-testing, verification-before-completion]
-  rules:
-    - every executePublicCommand(CreateBooking, …) ctx gets account: f.account (one per fixture, so replay tests keep matching)
-    - reset test: COUNT_KEYS + opScope add guestAccounts: ['guest_account', `property_id = '${p}'`]
-    - access: 68 (both places), public list + EXPECTED 'bookingEngine.myBookings': P
-    - no other assertion changes
-  acceptance: full suite green
+    - postCharge, recordPayment (partial), refundPayment (partial), reservations.create: same key twice → one ledger row /
+      one reservation (sold_count +1), balance moved once, same ids, second ack replayed: true, one audit_event
+    - race: Promise.all of two identical calls with one key, for recordPayment and reservations.create → one effect, both fulfil
+    - deliberate repeat: new key, same input → two rows; no key → two rows
+    - same key, other amount → CONFLICT, nothing written; same key on another command → CONFLICT
+    - failed first try (overpayment) leaves no row; after fixing the cause the same key succeeds
+    - another actor and another property with the same key are independent; actor without the permission → FORBIDDEN, no replay
+    - openSplit, upsertTaxRule (create), uploadPhoto, updatePhoto move: retry → one effect
+    - non-idempotent command with a key → no idempotency_key row; 'abc' and '' → VALIDATION
+    - row aged 25 h (update created_at) is deleted on that actor's next claim
+    - stored result for reservations.create contains no guest name / email / phone
+    - HTTP adapter: staffCommand(RecordPayment, …) called twice with header 'Idempotency-Key' (stub DATABASE_URL to the test DB,
+      pattern in cqrs/endpoint.test.ts) → one payment
+  acceptance: file passes; all other tests pass unmodified
 }
 ```
 
@@ -331,76 +225,55 @@ P14: {
 
 | Wave | Packages | Orchestrator steps before it |
 | --- | --- | --- |
-| 1 | P1, P2 | `npm install -D -E nodemailer@<approved>` |
-| 2 | P3, P9 | `drizzle-kit generate --name=guest_accounts`, check SQL, migrate test DB |
-| 3 | P4, P5, P8 | — |
-| 4 | P6, P7, P11, P12 | — |
-| 5 | P10, P13, P14 | — |
+| 1 | P1, P2 | — |
+| 2 | P3, P4, P5 | `drizzle-kit generate --name=idempotency_key`, check SQL, migrate test DB |
+| 3 | P6 | — |
 
-P10's logout calls `clearDone` (P12, wave 4).
-
-**Hot-files:** `schema.ts` P1 · `config.ts`, compose P2 · `cqrs/*` P5 · `testkit.ts` P8 · `access.integration.test.ts` P14 · `package.json` orchestrator. Untouched: `enums.ts`, `server/domain/*`, `audit/record.ts`, `audit-labels.ts`, `(app)/+layout.svelte`, `seed.ts`, nginx.
+**Hot-files:** `schema.ts` P1 · `shared/cqrs/contract.ts` P2 (wave 1) · `server/cqrs/*` P3 · `shared/cqrs/client.ts` P5. Untouched: `server/domain/*`, `enums.ts`, `audit/record.ts`, `audit-labels.ts`, `(app)/+layout.svelte`, `testkit.ts`, `seed.ts`, `package.json`, compose, nginx.
 
 ## Backward compatibility
 
-- `POST /api/public/bookings` now returns 401 without a guest session. Callers: checkout page, 7 test files (P14). No scripts or seed (`seed-demo` uses `createReservation`).
-- `account` ctx field is optional: other public handlers and the OTA webhook unaffected.
-- A hold booked before deploy and replayed after gets 409 with `bookedCode` (hash now includes the account) → confirmation page. Harmless.
-- `ResetCounts.guestAccounts` new: only producer/consumer is the reset module and its test. `seed.ts`, bootstrap unchanged.
+- Contract flag, `send` argument, `executeCommand` ctx field: all optional. No contract name / path / input change.
+- Acks of the eight commands gain `replayed: true` only on a replay; only `createAction` reads it.
+- Old tabs open during deploy send no key → today's behaviour. A schema change to one of these inputs within 24 h of a lost response gives 409 "reload".
 
-## Questions (ask once; recommendations are what is planned)
+## Left out (on purpose)
 
-- **Q1 Must email be confirmed before booking?** **Recommend no.** Production SMTP is not set up, the hold countdown would run while the guest waits for mail, and accounts never show bookings by email match. Cost: someone can sign up with another person's address; the owner takes it back with "forgot password". "Yes" adds a check in P6 (only when mail is on) and a waiting screen.
-- **Q2 "My bookings" list?** **Recommend yes, minimal:** read-only list on the account page (code, dates, rooms, total, status). Without it an account shows nothing. "No" drops P7 and the list in P10.
-- **Q3 Sign-up says "account already exists"** — this reveals who has an account (rate limited). **Recommend accept:** hiding it requires confirm-before-login, which needs working mail.
-- **Q4 Go-live data reset also deletes guest accounts?** **Recommend yes** (test accounts and their personal data should not survive).
+- Keys for already-safe commands, including the two NonTx channel commands (no single transaction to claim in).
+- Requiring the header: a script or API caller without it is unprotected.
+- Surviving reload / another tab or device (Q2); "same amount twice within N minutes" warnings.
+- Online booking (`holdId`), OTA webhook, night-audit script: already covered, not touched.
+- Scheduled cleanup: an inactive user's few rows stay until their next keyed command.
 
 ## Assumptions
 
-- Accounts are per hotel. Password minimum 8 (staff stays 12). Session 7 days.
-- "Email confirmation" means confirming the account address, not a booking-confirmation email.
-- Mail off: a guest who forgets the password cannot recover it until SMTP is set (no staff reset tool). They can still book with another email.
-- Guest logins and sign-ups are not audited (anonymous flood of an append-only table, and PII in it).
-- Logout leaves the current hold to expire by itself.
-- Not included: CAPTCHA, per-account lockout (PR-26), changing password / profile while signed in, account deletion (PR-22), nginx limit on the account pages (app limiter only).
-
-## Deps (approval required)
-
-| Item | Version | Where |
-| --- | --- | --- |
-| `nodemailer` | `11.1.0` | devDependency, exact (bundled by adapter-node). Ships its own types; no `@types/nodemailer` |
-| `axllent/mailpit` image | `v1.35.1` | compose profile `mail`, dev/test only |
-
-Versions come from web search on 2026-12-26 and were not confirmed against the registries. Before install: `npm view nodemailer time --json`, `npm audit`; check the Mailpit tag exists.
+- A keyed replay is not worth an audit row (same as booking replay, `audit/record.ts:100`).
+- POS or payment form remounted after a lost response and retyped differently = a new action; the message tells staff to check first.
 
 ## Verification (orchestrator)
 
 ```sh
 node22() { docker run --rm -v "$PWD":/app -v pms_node_modules:/app/node_modules -w /app --network svelte-app_default -e TEST_DATABASE_URL=postgres://pms:pms@db:5432/pms_test node:22-alpine sh -c "$1"; }
-node22 'npm install -D -E nodemailer@11.1.0'                 # after approval
-node22 'npx drizzle-kit generate --name=guest_accounts'      # after wave 1
+node22 'npx drizzle-kit generate --name=idempotency_key'     # after wave 1
 node22 'npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json --output human'
 node22 'DATABASE_URL=$TEST_DATABASE_URL npx drizzle-kit migrate && npx vitest run'
-COMPOSE_PROFILES=mail SMTP_URL=smtp://mailpit:1025 MAIL_FROM=no-reply@pms.test APP_URL=http://localhost:8088 docker compose up -d --build
+docker compose up -d --build
 ```
 
-Manual, `http://localhost:8088` (mail: `http://127.0.0.1:8025`):
-- Signed out: pick room → Continue → account page with countdown → sign up → checkout prefilled, countdown not reset → book → listed under My account.
-- Confirm-email and reset links from Mailpit work once (proves nodemailer survived bundling).
-- Delete the `pms_guest` cookie on checkout → Confirm → account page → log in → data intact.
-- Log out → checkout redirects; draft cleared. "Find my booking" works signed out.
-- `docker compose up -d` without the SMTP variables: sign up and book; no "Forgot password?".
-- Staff login still works; guest cookie cannot open `/`.
-- Screenshots of account and checkout at 1263 px and 390 px.
+Manual, `http://localhost:8088`:
+- Browser console on an in-house reservation: two `fetch('/api/folio/payments', …)` with one `idempotency-key` → one payment on the folio, second response `replayed: true` (proves nginx passes the header).
+- DevTools offline → Record payment → message "We could not confirm…"; online → press again → one payment, header value unchanged.
+- Record the same partial amount twice normally → two payments.
 
-Close-out (orchestrator): README (SMTP, APP_URL, Mailpit); PROJECT_CONTEXT §3/§5 (guest auth, booking needs account); `docs/ARCHITECTURE.md` decisions; PR-13 / PR-14 / PR-22 notes; `pending-deploys.md` (0011, SMTP env, BASE_PATH in APP_URL); Obsidian log.
+Close-out (orchestrator): PROJECT_CONTEXT §4 rule 2 / §5 (keyed commands; new command that is not safe to retry → `idempotent: true`); `docs/ARCHITECTURE.md` decision; delete the Obsidian `pending-idempotency.md` pending lines; `pending-deploys.md` (migration 0012); log.
 
-## Design-review amendments (binding; override anything above that conflicts)
+## Checkpoint answers (user, 2026-12-26)
+- Q1: all eight commands.
+- Q2: reload limit accepted (key lives in tab memory).
 
-- **A1 (P4, P13):** `sendVerification` and `requestPasswordReset` check `rateLimit(\`guest-mail:${accountId}\`, 3, 3_600_000)` (server/security/rate-limit) after finding the account and BEFORE deleting/creating any token; over the limit → return silently (the earlier link stays valid). Test: the 4th reset request within an hour sends nothing and the 3rd link still works.
-- **A2 (P1, P4):** replace `guest_token_account_idx` with `uniqueIndex('guest_token_account_purpose_uq')` on (accountId, purpose); issue a token with `insert … onConflictDoUpdate` on that target, setting id and expiresAt.
-- **A3 (P14):** `pms.integration.test.ts` has its own `fixture()` (no makeProperty): add `account: GuestAccount` to its Fixture and insert one `guest_account` row there; other callers use testkit `f.account` of the property being booked.
-- **A4 (P10, P11):** rate-limit buckets are `guest-signup:`, `guest-login:`, `guest-forgot:`, `guest-token:`, `guest-resend:` + client address (never staff `login:`). `resend` also requires `locals.guestAccount.propertySlug === params.property`.
-- **A5 (P10, P11):** wrap form action bodies: a non-DomainError → `console.error('[guest-account] failed', pg code or e.name only)` and `fail(500, { message: 'Something went wrong. Try again.' })`; never rethrow or log form data. SvelteKit redirects must still pass through.
-
-- **A1 revised (security review):** the mail cap is per purpose: `guest-mail:${purpose}:${accountId}`, 3/hour each.
+## Design-review amendments (override the text above; each belongs to the named package)
+- **A1 (P5, blocker):** add `src/lib/features/setup/upsert-tax-rule/TaxRulesEditor.svelte` to P5. In `add()` send the constant `sortOrder: 100`, not `rules.length`. Acceptance: no keyed create input contains a value derived from the current read model.
+- **A2 (P5):** add `src/lib/features/reservations/create-reservation/NewReservationForm.svelte`. Navigate only when `result && !create.error`. On a replay stay on the form, show the ErrorNote plus a link to `appPath('/reservations/<id>')`, and clear guest and notes.
+- **A3 (P5):** in `FolioLedger.svelte` onRefund, call `voidItem.clear()` and `transfer.clear()` before `refund.run(...)`, so the refund message is the one shown (check any other error that precedes refund in the `??` chain).
+- **A4 (P3/P5):** key-reuse conflict text: "This request was already used for a different action. Reload the page and check the records before trying again." The unconfirmed-result text says "Try again today without changing anything". README/readiness note the 24 h limit.
+- **A5 (P2):** `settle()` deletes only if `map.get(id) === key`; test that an old settle does not drop a newer key.

@@ -33,8 +33,11 @@
 	const inHouse = $derived(ledger.reservationStatus === 'CHECKED_IN');
 	const postableNow = $derived(ledger.unpostedNights.filter((d) => d <= ledger.businessDate));
 
-	function askReason(what: string): string | null {
-		const reason = prompt(`Reason for ${what}:`)?.trim();
+	// Failed refunds by paymentId: prefilled so a retry sends the same input (a reworded reason is a new refund).
+	const failedRefunds = new Map<string, { raw: string; reason: string }>();
+
+	function askReason(what: string, initial?: string): string | null {
+		const reason = prompt(`Reason for ${what}:`, initial)?.trim();
 		return reason ? reason : null;
 	}
 	async function onVoid(itemId: string) {
@@ -45,11 +48,17 @@
 		if (targetFolioId) await transfer.run({ itemId, targetFolioId, reason: 'Transferred between folios' });
 	}
 	async function onRefund(paymentId: string, max: number) {
-		const raw = prompt(`Refund amount (max ${(max / 100).toFixed(2)}):`, (max / 100).toFixed(2));
+		const failed = failedRefunds.get(paymentId);
+		const raw = prompt(`Refund amount (max ${(max / 100).toFixed(2)}):`, failed?.raw ?? (max / 100).toFixed(2));
 		if (!raw) return;
 		const amountCents = Math.round(Number(raw) * 100);
-		const reason = askReason('the refund');
-		if (reason && amountCents > 0) await refund.run({ paymentId, amountCents, reason });
+		const reason = askReason('the refund', failed?.reason);
+		if (!reason || !(amountCents > 0)) return;
+		// Older errors come first in the chain and would hide the refund's message.
+		voidItem.clear();
+		transfer.clear();
+		if (await refund.run({ paymentId, amountCents, reason })) failedRefunds.delete(paymentId);
+		else failedRefunds.set(paymentId, { raw, reason });
 	}
 	async function onVoidPayment(paymentId: string) {
 		const reason = askReason('voiding this payment');

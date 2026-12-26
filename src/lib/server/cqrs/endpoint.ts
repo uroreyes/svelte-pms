@@ -72,7 +72,11 @@ export function staffQuery<C extends QueryContract>(contract: C, handler: QueryH
 export function staffCommand<C extends CommandContract>(contract: C, handler: CommandHandler<C>, opts?: { maxBodyBytes: number }): RequestHandler {
 	return (event) =>
 		respond(contract.name, async () =>
-			executeCommand(contract, handler, await readJsonBody(event.request, opts?.maxBodyBytes), { db: getDb(), actor: event.locals.actor })
+			executeCommand(contract, handler, await readJsonBody(event.request, opts?.maxBodyBytes), {
+				db: getDb(),
+				actor: event.locals.actor,
+				idempotencyKey: event.request.headers.get('idempotency-key') ?? undefined
+			})
 		);
 }
 

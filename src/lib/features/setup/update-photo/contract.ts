@@ -6,6 +6,7 @@ export const UpdatePhoto = command<{ photoId: string }>()({
 	name: 'setup.updatePhoto',
 	path: '/api/setup/photos/update',
 	permission: 'setup.manage',
+	idempotent: true,
 	input: z.object({
 		photoId: id,
 		/** Omitted = keep, '' = clear. */

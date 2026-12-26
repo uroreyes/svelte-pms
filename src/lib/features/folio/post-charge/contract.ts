@@ -20,6 +20,7 @@ export const PostCharge = command<{ itemId: string; totalCents: number }>()({
 	name: 'folio.postCharge',
 	path: '/api/folio/charges',
 	permission: 'pos.post',
+	idempotent: true,
 	input: z.object({
 		folioId: id,
 		quantity: z.number().int().min(1).max(99).default(1),

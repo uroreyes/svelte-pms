@@ -32,6 +32,7 @@
 		if (!files.length) return;
 		reset();
 		uploading = true;
+		let replayed = 0;
 		try {
 			for (const [i, file] of files.entries()) {
 				status = `Uploading ${i + 1} of ${files.length}…`;
@@ -40,10 +41,21 @@
 					imageData = await toUploadJpeg(file);
 				} catch {
 					fileError = `${file.name} could not be read or made small enough. Use a JPEG, PNG or WebP image.`;
+					if (i > 0) fileError += ` The first ${i} of ${files.length} files are already uploaded. Do not pick them again.`;
 					break;
 				}
-				if (!(await upload.run({ roomTypeId, imageData }))) break;
+				if (!(await upload.run({ roomTypeId, imageData }))) {
+					// Picking the whole batch again would upload the finished ones twice.
+					if (i > 0) fileError = `The first ${i} of ${files.length} files are already uploaded. Pick only ${file.name} and the files after it.`;
+					break;
+				}
+				// The next run clears the note, so count replays and report them after the loop.
+				if (upload.error) {
+					replayed++;
+					upload.clear();
+				}
 			}
+			if (replayed > 0 && !fileError) fileError = `${replayed} photo(s) had already been saved and were not uploaded again.`;
 		} finally {
 			status = '';
 			uploading = false;
