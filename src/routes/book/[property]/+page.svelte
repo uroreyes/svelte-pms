@@ -2,19 +2,18 @@
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { ask } from '$lib/shared/cqrs/client';
-	import type { ApiError, ApiResult } from '$lib/shared/cqrs/contract';
+	import type { ApiError } from '$lib/shared/cqrs/contract';
 	import { addDays, formatDate } from '$lib/shared/domain/dates';
 	import { formatMoney } from '$lib/shared/domain/money';
 	import { appPath } from '$lib/shared/paths';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import BookingCalendar from '$lib/features/booking-engine/get-calendar/BookingCalendar.svelte';
 	import { SearchAvailability, type AvailabilityOffer, type AvailabilityView } from '$lib/features/booking-engine/search-availability/contract';
-	import type { HeldRooms } from '$lib/features/booking-engine/hold-rooms/contract';
-	import { holdCart } from '$lib/features/booking-engine/hold-rooms/hold-cart';
+	import { createBookingSession, RENEWED_MESSAGE } from '$lib/features/booking-engine/session.svelte';
 	import GuestPicker from '$lib/features/booking-engine/ui/GuestPicker.svelte';
 	import HoldTimer from '$lib/features/booking-engine/ui/HoldTimer.svelte';
 	import PhotoGallery from '$lib/features/booking-engine/ui/PhotoGallery.svelte';
-	import { cartTotal, clearDraft, fromNightCents, loadDraft, newHoldId, resolveCart, saveDraft, stepPath, type CartEntry } from '$lib/features/booking-engine/wizard';
+	import { cartTotal, fromNightCents, loadDraft, resolveCart, saveDraft, stepPath } from '$lib/features/booking-engine/wizard';
 
 	let { data } = $props();
 	const hotel = $derived(data.hotel);
@@ -29,10 +28,10 @@
 		// Never hold dates the guest did not pick.
 		draft.rooms = [];
 	}
-	/** This session already booked: its draft stays cleared. */
-	let booked = $state(false);
+	// svelte-ignore state_referenced_locally
+	const session = createBookingSession(data.slug);
 	$effect(() => {
-		if (!booked) saveDraft(data.slug, draft);
+		if (!session.booked) saveDraft(data.slug, draft);
 	});
 
 	let view = $state<AvailabilityView | null>(null);
@@ -42,9 +41,6 @@
 	let error = $state<ApiError | null>(null);
 	/** A search or hold is running: one at a time. */
 	let busy = $state(true);
-	/** When the room hold ends, on this browser's clock; null = nothing held. */
-	let deadline = $state<number | null>(null);
-	let left = false;
 	/** The rate being booked in the modal, and the stay picked there. */
 	let picking = $state<AvailabilityOffer | null>(null);
 	let pickIn = $state<string | null>(null);
@@ -76,7 +72,7 @@
 
 	onMount(() => {
 		void resync();
-		return () => (left = true);
+		return session.leave;
 	});
 
 	function setCart(offers: AvailabilityOffer[]) {
@@ -92,7 +88,7 @@
 		const { checkIn, checkOut, adults, children, holdId } = draft;
 		if (!checkIn || !checkOut) return null;
 		const r = await ask(SearchAvailability, { property: data.slug, checkIn, checkOut, adults, children, holdId: holdId || undefined });
-		if (left) return null;
+		if (session.left) return null;
 		if (!r.ok) {
 			error = r.error;
 			return null;
@@ -103,20 +99,9 @@
 		return dropped;
 	}
 
-	/** Hold exactly these rooms. Null when there is nothing left to do here: page left, or session already booked. */
-	async function hold(entries: CartEntry[], checkIn = draft.checkIn!, checkOut = draft.checkOut!): Promise<ApiResult<HeldRooms> | null> {
-		draft.holdId ||= newHoldId();
-		const r = await holdCart(data.slug, draft.holdId, checkIn, checkOut, entries);
-		if (left) return null;
-		if (!r.ok) return r;
-		if (r.data.bookedCode) {
-			booked = true;
-			clearDraft(data.slug);
-			await goto(appPath(`/book/${data.slug}/confirmation?code=${encodeURIComponent(r.data.bookedCode)}&booked=1`), { replaceState: true });
-			return null;
-		}
-		deadline = r.data.expiresInSeconds === null ? null : Date.now() + r.data.expiresInSeconds * 1000;
-		notice = r.data.renewed ? 'Your session had expired. Your rooms are held again.' : '';
+	async function hold(rooms = draft.rooms, checkIn = draft.checkIn, checkOut = draft.checkOut) {
+		const r = await session.hold(draft, rooms, checkIn, checkOut);
+		if (r?.ok) notice = session.renewed ? RENEWED_MESSAGE : '';
 		return r;
 	}
 
@@ -130,11 +115,11 @@
 		let problem = '';
 		for (let round = 0; round < 2 && !held; round++) {
 			const lost = await search();
-			if (left) return;
+			if (session.left) return;
 			if (lost === null) break;
 			dropped += lost;
 			if (!draft.holdId) break;
-			const r = await hold(draft.rooms);
+			const r = await hold();
 			if (!r) return;
 			held = r.ok;
 			if (r.ok) break;
@@ -145,7 +130,7 @@
 			problem = r.error.message;
 		}
 		// Closes the expiry dialog so the message can be read; checkout holds the cart again.
-		if (!held) deadline = null;
+		if (!held) session.stop();
 		if (dropped) notice = `${droppedNotice(dropped)} Choose other dates or another room with Book now.`;
 		else if (draft.notice) notice = draft.notice;
 		else if (!held && problem) notice = otherDates(problem);
@@ -166,7 +151,7 @@
 		if (!draft.holdId) return;
 		busy = true;
 		error = null;
-		const r = await hold(draft.rooms);
+		const r = await hold();
 		if (!r) return;
 		if (!r.ok && r.error.code === 'CONFLICT') return resync();
 		if (!r.ok) error = r.error;
@@ -198,7 +183,7 @@
 		pickError = null;
 		try {
 			const r = await ask(SearchAvailability, { property: data.slug, checkIn, checkOut, ...party, holdId: draft.holdId || undefined });
-			if (left || picking !== wanted) return; // closed while waiting
+			if (session.left || picking !== wanted) return; // closed while waiting
 			if (!r.ok) {
 				pickError = r.error;
 				return;
@@ -381,7 +366,7 @@
 				{/each}
 			</ul>
 			<div class="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
-				<HoldTimer {deadline} onrefresh={() => (busy ? undefined : resync())} />
+				<HoldTimer deadline={session.deadline} onrefresh={() => (busy ? undefined : resync())} />
 				<p class="text-right" aria-live="polite">
 					<span class="block text-xs text-slate-600">{cart.length} room{cart.length > 1 ? 's' : ''}, incl. taxes</span>
 					<span class="text-lg font-semibold">{money(cartTotal(cart))}</span>

@@ -10,43 +10,29 @@
 	import { appPath } from '$lib/shared/paths';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import StatusBadge from '$lib/shared/ui/StatusBadge.svelte';
-	import { holdCart } from '$lib/features/booking-engine/hold-rooms/hold-cart';
+	import { createBookingSession, RENEWED_MESSAGE } from '$lib/features/booking-engine/session.svelte';
 	import HoldTimer from '$lib/features/booking-engine/ui/HoldTimer.svelte';
 	import { clearDone, clearDraft, loadDraft, stepPath } from '$lib/features/booking-engine/wizard';
 
 	let { data, form } = $props();
 	let pending = $state(false);
 	let holdError = $state<ApiError | null>(null);
-	/** When the room hold ends, on this browser's clock. */
-	let deadline = $state<number | null>(null);
-	let left = false;
+	// svelte-ignore state_referenced_locally
+	const session = createBookingSession(data.slug);
 
 	onMount(() => {
 		void hold();
-		return () => (left = true);
+		return session.leave;
 	});
 
 	/** Show the countdown of the rooms already picked. Also runs on Refresh after the hold expired. */
-	/** The hold had run out and was taken again (page reloaded after expiry). */
-	let renewed = $state(false);
-
 	async function hold() {
-		const { holdId, checkIn, checkOut, rooms } = loadDraft(data.slug);
-		if (!holdId || !checkIn || !checkOut || rooms.length === 0) return;
+		const draft = loadDraft(data.slug);
+		if (!draft.holdId || !draft.checkIn || !draft.checkOut || draft.rooms.length === 0) return;
 		holdError = null;
-		deadline = null;
-		renewed = false;
-		const r = await holdCart(data.slug, holdId, checkIn, checkOut, rooms);
-		if (left) return;
-		if (!r.ok) {
-			holdError = r.error.code === 'CONFLICT' ? { ...r.error, message: 'Your rooms are no longer held. Choose them again on the hotel page.' } : r.error;
-		} else if (r.data.bookedCode) {
-			clearDraft(data.slug);
-			await goto(appPath(`/book/${data.slug}/confirmation?code=${encodeURIComponent(r.data.bookedCode)}&booked=1`), { replaceState: true });
-		} else if (r.data.expiresInSeconds !== null) {
-			renewed = r.data.renewed;
-			deadline = Date.now() + r.data.expiresInSeconds * 1000;
-		}
+		session.stop();
+		const r = await session.hold(draft);
+		if (r && !r.ok) holdError = r.error.code === 'CONFLICT' ? { ...r.error, message: 'Your rooms are no longer held. Choose them again on the hotel page.' } : r.error;
 	}
 
 	const submit: SubmitFunction = () => {
@@ -64,7 +50,7 @@
 			if (result.type === 'redirect') {
 				clearDraft(data.slug);
 				clearDone(data.slug);
-				deadline = null;
+				session.stop();
 				holdError = null;
 			}
 			await update();
@@ -85,8 +71,8 @@
 	<div class="space-y-1">
 		<h1 class="text-2xl font-semibold">{data.account ? 'My account' : 'Log in or create an account'}</h1>
 		{#if !data.account && data.next}<p class="text-sm text-slate-600">You need an account to finish your booking.</p>{/if}
-		<HoldTimer {deadline} onrefresh={hold} />
-		{#if renewed}<p role="status" class="text-sm text-amber-800">Your session had expired. Your rooms are held again.</p>{/if}
+		<HoldTimer deadline={session.deadline} onrefresh={hold} />
+		{#if session.renewed}<p role="status" class="text-sm text-amber-800">{RENEWED_MESSAGE}</p>{/if}
 	</div>
 	<ErrorNote error={holdError} />
 
