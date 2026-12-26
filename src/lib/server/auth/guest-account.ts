@@ -1,11 +1,12 @@
 /** Guest account flows: sign up, log in, confirm email, reset password. Never log input, tokens or links. */
-import { and, eq, gt, sql } from 'drizzle-orm';
+import { and, eq, gt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { propertySlug, shortText, staffEmail } from '$lib/shared/cqrs/schemas';
 import { PASSWORD_MAX_LENGTH } from '$lib/shared/domain/staff';
 import { conflict, invalid } from '../cqrs/errors';
 import { parseInput } from '../cqrs/execute';
 import type { DB, Tx } from '../db/client';
+import { PG, pgErrorCode } from '../db/pg-errors';
 import { guestAccount, guestSession, guestToken, property } from '../db/schema';
 import { loadPropertyBySlug } from '../domain/property';
 import type { GuestMail } from '../mail';
@@ -34,6 +35,11 @@ const resetRequestInput = z.object({ property: propertySlug, email: staffEmail }
 const resetInput = z.object({ token: rawToken, password: newPassword });
 const verifyInput = z.object({ token: rawToken });
 
+const profileInput = z.object({ firstName: shortText(60), lastName: shortText(60), email: staffEmail, currentPassword: z.string().max(PASSWORD_MAX_LENGTH) });
+const passwordInput = z.object({ currentPassword: z.string().min(1, 'Enter your current password').max(PASSWORD_MAX_LENGTH), newPassword });
+
+const badCurrent = () => invalid('Your current password is not correct.');
+const emailTaken = () => conflict('Another account already uses this email.');
 const badLogin = () => invalid('Invalid email or password.');
 const badLink = () => invalid('This link is invalid or has expired');
 
@@ -176,5 +182,66 @@ export async function verifyEmail(db: DB, raw: { token: string }, now = new Date
 	await db.transaction(async (tx) => {
 		const accountId = await consumeToken(tx, input.token, 'VERIFY', now);
 		await tx.update(guestAccount).set({ emailVerifiedAt: now }).where(eq(guestAccount.id, accountId));
+	});
+}
+
+async function storedHash(db: DB, accountId: string) {
+	const [row] = await db
+		.select({ email: guestAccount.email, passwordHash: guestAccount.passwordHash })
+		.from(guestAccount)
+		.where(eq(guestAccount.id, accountId));
+	if (!row) throw badCurrent();
+	return row;
+}
+
+/** Changing the email changes the login, so it needs the password, drops mailed links and must be confirmed again. */
+export async function updateProfile(
+	db: DB,
+	accountId: string,
+	raw: { firstName: string; lastName: string; email: string; currentPassword: string }
+): Promise<{ emailChanged: boolean }> {
+	const { currentPassword, ...input } = parseInput(profileInput, raw);
+	const before = await storedHash(db, accountId);
+	const emailChanged = input.email !== before.email;
+	if (emailChanged && !(await verifyPassword(currentPassword, before.passwordHash))) throw badCurrent();
+	try {
+		await db.transaction(async (tx) => {
+			// Tokens before the account row, the same order as resetPassword.
+			if (emailChanged) await tx.delete(guestToken).where(eq(guestToken.accountId, accountId));
+			const [updated] = await tx
+				.update(guestAccount)
+				.set(emailChanged ? { ...input, emailVerifiedAt: null } : { firstName: input.firstName, lastName: input.lastName })
+				// A reset may have committed since the check.
+				.where(and(eq(guestAccount.id, accountId), eq(guestAccount.passwordHash, before.passwordHash)))
+				.returning({ id: guestAccount.id });
+			if (!updated) throw badCurrent();
+		});
+	} catch (e) {
+		if (pgErrorCode(e) === PG.UNIQUE_VIOLATION) throw emailTaken();
+		throw e;
+	}
+	return { emailChanged };
+}
+
+/** Signs out every other device and kills mailed links; the session holding `token` stays. */
+export async function changePassword(
+	db: DB,
+	accountId: string,
+	token: string,
+	raw: { currentPassword: string; newPassword: string }
+): Promise<void> {
+	const input = parseInput(passwordInput, raw);
+	const before = await storedHash(db, accountId);
+	if (!(await verifyPassword(input.currentPassword, before.passwordHash))) throw badCurrent();
+	const passwordHash = await hashPassword(input.newPassword);
+	await db.transaction(async (tx) => {
+		await tx.delete(guestToken).where(eq(guestToken.accountId, accountId));
+		const [updated] = await tx
+			.update(guestAccount)
+			.set({ passwordHash })
+			.where(and(eq(guestAccount.id, accountId), eq(guestAccount.passwordHash, before.passwordHash)))
+			.returning({ id: guestAccount.id });
+		if (!updated) throw badCurrent();
+		await tx.delete(guestSession).where(and(eq(guestSession.accountId, accountId), ne(guestSession.id, hashToken(token))));
 	});
 }

@@ -1,58 +1,14 @@
-import { fail, redirect, type RequestEvent } from '@sveltejs/kit';
+import { redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { stepPath } from '$lib/features/booking-engine/wizard';
 import { loginGuest, registerGuest, sendVerification } from '$lib/server/auth/guest-account';
-import { GUEST_COOKIE, GUEST_SESSION_TTL_MS, revokeGuestSession } from '$lib/server/auth/guest-session';
+import { enter, failed, failure, field, tooMany } from '$lib/server/auth/guest-form';
+import { GUEST_COOKIE, revokeGuestSession } from '$lib/server/auth/guest-session';
 import { guestMail } from '$lib/server/config';
-import { DomainError, toApiError } from '$lib/server/cqrs/errors';
 import { getDb } from '$lib/server/db';
 import { logGuestFailure as logFailure } from '$lib/server/auth/log-guest-failure';
 import { rateLimit } from '$lib/server/security/rate-limit';
 import { cookiePath } from '$lib/shared/domain/base-path';
 import { appBase, appPath } from '$lib/shared/paths';
-
-type Action = 'signup' | 'login' | 'logout' | 'resend';
-
-const FIELD_LABEL: Record<string, string> = { firstName: 'First name: ', lastName: 'Last name: ', email: 'Email: ', password: '' };
-
-const failure = (action: Action, status: number, message: string, email = '') => fail(status, { action, done: false, message, email });
-const tooMany = (action: Action) => failure(action, 429, 'Too many attempts. Try again in a few minutes.');
-const field = (form: FormData, name: string) => String(form.get(name) ?? '');
-
-function failed(action: Action, e: unknown, email = '') {
-	if (e instanceof DomainError) {
-		const { status, error } = toApiError(e, 'guest-account');
-		return failure(action, status, error.message.replace(/^(\w+): /, (prefix, name: string) => FIELD_LABEL[name] ?? prefix), email);
-	}
-	logFailure(e);
-	return failure(action, 500, 'Something went wrong. Try again.', email);
-}
-
-/** Shared by signup and login: `authenticate` returns the session token for the cookie. */
-async function enter(
-	{ request, cookies, url }: RequestEvent,
-	slug: string,
-	action: 'signup' | 'login',
-	authenticate: (form: FormData) => Promise<string>
-) {
-	let email = '';
-	let next = '';
-	try {
-		const form = await request.formData();
-		email = field(form, 'email').slice(0, 254);
-		next = field(form, 'next');
-		cookies.set(GUEST_COOKIE, await authenticate(form), {
-			path: cookiePath(appBase()),
-			httpOnly: true,
-			sameSite: 'lax',
-			secure: url.protocol === 'https:',
-			maxAge: Math.floor(GUEST_SESSION_TTL_MS / 1000)
-		});
-	} catch (e) {
-		return failed(action, e, email);
-	}
-	redirect(303, appPath(next === 'checkout' ? stepPath(slug, 'checkout') : `/book/${slug}/account`));
-}
 
 export const load: PageServerLoad = () => ({ mailEnabled: guestMail() !== null });
 

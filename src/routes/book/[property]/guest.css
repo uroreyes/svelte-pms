@@ -40,13 +40,6 @@
 	box-shadow: none;
 }
 
-/* Checkout reads as one form with dividers, not a stack of boxes. */
-.guest form fieldset > .card {
-	border-width: 1px 0 0;
-	border-radius: 0;
-	padding: 1.25rem 0 0.5rem;
-}
-
 .guest h2.font-semibold {
 	font-size: 1.25rem;
 }

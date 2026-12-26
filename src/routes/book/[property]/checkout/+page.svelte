@@ -6,6 +6,7 @@
 	import { BOOKING_PAYMENT_LABEL } from '$lib/shared/domain/enums';
 	import { formatMoney } from '$lib/shared/domain/money';
 	import { appPath } from '$lib/shared/paths';
+	import { photoPath } from '$lib/shared/domain/photo';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import { CreateBooking } from '$lib/features/booking-engine/create-booking/contract';
 	import { SearchAvailability, type AvailabilityOffer, type AvailabilityView } from '$lib/features/booking-engine/search-availability/contract';
@@ -31,6 +32,13 @@
 	/** Browser check only: not stored and not sent. */
 	let agreed = $state(false);
 
+	/** First room's photo, for the summary. */
+	const image = $derived.by(() => {
+		const type = data.hotel.roomTypes.find((t) => t.id === kept[0]?.roomTypeId);
+		const photo = type?.photos[0];
+		return type && photo ? { src: appPath(photoPath(data.slug, photo.id)), alt: photo.alt || type.name } : null;
+	});
+
 	$effect(() => {
 		if (!session.booked) saveDraft(data.slug, draft);
 	});
@@ -38,7 +46,7 @@
 	const guestName = $derived(`${draft.guest.firstName.trim()} ${draft.guest.lastName.trim()}`.trim().slice(0, 120));
 	// Not stored: a billing name equal to the guest name restores the tick after refresh or Back.
 	// svelte-ignore state_referenced_locally
-	let sameName = $state(draft.billing.name !== '' && draft.billing.name === guestName);
+	let sameName = $state(draft.billing.name === '' || draft.billing.name === guestName);
 	$effect(() => {
 		if (sameName) draft.billing.name = guestName;
 	});
@@ -163,90 +171,105 @@
 
 <svelte:head><title>Checkout · {hotel.name}</title></svelte:head>
 
-<main class="mx-auto max-w-5xl p-4 sm:p-8">
-	<h1 class="mb-1 text-2xl font-semibold">Checkout</h1>
-	<div class="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-sm">
-		<a class="text-brand-700 hover:underline" href={appPath(stepPath(data.slug, 'hotel'))}>Change rooms or dates</a>
-		<HoldTimer deadline={pending ? null : session.deadline} onrefresh={load} />
-	</div>
-
-	{#if session.renewed}<p role="status" class="mb-4 border-l-2 border-amber-500 bg-amber-50 px-3 py-2 text-sm text-amber-900">{RENEWED_MESSAGE}</p>{/if}
-
-	{#if view}
-		<div class="grid gap-4 lg:grid-cols-[1fr_320px]">
-			<div class="min-w-0 lg:order-last">
-				<StaySummary hotelName={hotel.name} offers={kept} checkIn={view.checkIn} checkOut={view.checkOut} party={view.party} currency={view.property.currency} taxNotes={view.property.taxNotes} />
+<main class="bg-slate-50">
+	<div class="mx-auto max-w-5xl px-4 py-6 sm:px-8 sm:py-10">
+		<a class="inline-flex min-h-11 items-center text-sm text-brand-700 hover:underline" href={appPath(stepPath(data.slug, 'hotel'))}>← Change rooms or dates</a>
+		<div class="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+			<h1 class="text-3xl sm:text-4xl">Complete your booking</h1>
+			<div class="[&>p]:rounded-full [&>p]:bg-brand-100 [&>p]:px-4 [&>p]:py-2 [&>p]:font-semibold [&>p]:tabular-nums [&>p]:text-brand-700">
+				<HoldTimer deadline={pending ? null : session.deadline} onrefresh={load} />
 			</div>
-			<form onsubmit={confirm} class="min-w-0">
-				<fieldset class="min-w-0 space-y-4" disabled={pending || session.booked}>
-					{#if hotel.checkInTime || hotel.checkOutTime || hotel.importantInfo}
-						<section class="card space-y-1 p-4 text-sm">
-							<h2 class="mb-2 font-semibold">Important info</h2>
-							{#if hotel.checkInTime}<p>Check-in: {hotel.checkInTime}</p>{/if}
-							{#if hotel.checkOutTime}<p>Check-out: {hotel.checkOutTime}</p>{/if}
-							{#if hotel.importantInfo}<p class="break-words whitespace-pre-line">{hotel.importantInfo}</p>{/if}
-						</section>
-					{/if}
-					<section class="card grid gap-3 p-4 sm:grid-cols-2">
-						<h2 class="font-semibold sm:col-span-2">Guest</h2>
-						<div><label class="label" for="g-fn">First name</label><input id="g-fn" class="input" bind:value={draft.guest.firstName} required maxlength="60" autocomplete="given-name" /></div>
-						<div><label class="label" for="g-ln">Last name</label><input id="g-ln" class="input" bind:value={draft.guest.lastName} required maxlength="60" autocomplete="family-name" /></div>
-					</section>
-					<section class="card grid gap-3 p-4 sm:grid-cols-2">
-						<h2 class="font-semibold sm:col-span-2">Contact</h2>
-						<div><label class="label" for="g-em">Email</label><input id="g-em" class="input" type="email" pattern="[^@\s]+@[^@\s]+\.[^@\s]+" title="Enter an address like name@example.com" bind:value={draft.guest.email} required maxlength="254" autocomplete="email" /></div>
-						<div><label class="label" for="g-ph">Phone (optional)</label><input id="g-ph" class="input" pattern="[0-9+\(\)\-.\s]*" title="Digits, spaces and + ( ) - . only" bind:value={draft.guest.phone} maxlength="40" autocomplete="tel" /></div>
-					</section>
-					<section class="card grid gap-3 p-4 sm:grid-cols-2">
-						<h2 class="font-semibold sm:col-span-2">Billing</h2>
-						<label class="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" bind:checked={sameName} /> Billing name is the same as guest name</label>
-						<div><label class="label" for="b-na">Billing name</label><input id="b-na" class="input" bind:value={draft.billing.name} readonly={sameName} required maxlength="120" autocomplete="billing name" /></div>
-						<div><label class="label" for="b-co">Company (optional)</label><input id="b-co" class="input" bind:value={draft.billing.company} maxlength="160" autocomplete="billing organization" /></div>
-						<div class="sm:col-span-2"><label class="label" for="b-ad">Billing address</label><textarea id="b-ad" class="input" rows="3" bind:value={draft.billing.address} required maxlength="400" autocomplete="billing street-address"></textarea></div>
-						<div><label class="label" for="b-tx">Tax ID (optional)</label><input id="b-tx" class="input" bind:value={draft.billing.taxId} maxlength="40" /></div>
-					</section>
-					<section class="card p-4">
-						<h2 class="mb-3 font-semibold"><label for="g-no">Special requests (optional)</label></h2>
-						<textarea id="g-no" class="input" rows="2" bind:value={draft.notes} maxlength="500"></textarea>
-					</section>
-					<section class="card p-4">
-						<fieldset class="min-w-0 space-y-3 text-sm">
-							<legend class="mb-3 text-base font-semibold">Payment</legend>
-							<label class="flex items-center gap-2"><input type="radio" name="payment" value="PAY_AT_HOTEL" bind:group={draft.paymentChoice} /> {BOOKING_PAYMENT_LABEL.PAY_AT_HOTEL}</label>
-							{#if view.property.bankTransferDetails}
-								<label class="flex items-center gap-2"><input type="radio" name="payment" value="BANK_TRANSFER" bind:group={draft.paymentChoice} /> {BOOKING_PAYMENT_LABEL.BANK_TRANSFER}</label>
-								{#if draft.paymentChoice === 'BANK_TRANSFER'}
-									<div class="space-y-2 rounded-md bg-slate-50 p-3">
-										<p class="font-semibold">Deposit now: {formatMoney(cartDeposit(kept), view.property.currency)} (first night{kept.length > 1 ? ' of each room' : ''}, incl. taxes)</p>
-										<p>Balance at the hotel: {formatMoney(cartTotal(kept) - cartDeposit(kept), view.property.currency)}</p>
-										<p class="break-words whitespace-pre-line">{view.property.bankTransferDetails}</p>
-										<p class="text-xs text-slate-500">Use your booking code as the payment reference. It is shown after you confirm.</p>
-									</div>
-								{/if}
-							{/if}
-						</fieldset>
-					</section>
-					{#if hotel.bookingTerms}
-						<section class="card space-y-3 p-4 text-sm">
-							<details>
-								<summary class="cursor-pointer font-semibold">Booking terms</summary>
-								<p class="mt-2 break-words whitespace-pre-line">{hotel.bookingTerms}</p>
-							</details>
-							<label class="flex items-center gap-2"><input type="checkbox" bind:checked={agreed} required /> I agree to the booking terms</label>
-						</section>
-					{/if}
-					<ErrorNote {error} />
-					<div class="flex flex-wrap items-center justify-between gap-3">
-						<p class="font-semibold">Total, incl. taxes: {formatMoney(cartTotal(kept), view.property.currency)}</p>
-						<button class="btn-primary w-full sm:w-auto">Confirm booking</button>
-					</div>
-				</fieldset>
-			</form>
 		</div>
-	{:else if pending}
-		<p role="status" class="text-sm text-slate-500">Checking availability…</p>
-	{:else}
-		<ErrorNote {error} />
-		<button type="button" class="btn-primary mt-3" onclick={load}>Retry</button>
-	{/if}
+
+		{#if session.renewed}<p role="status" class="mb-4 rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">{RENEWED_MESSAGE}</p>{/if}
+
+		{#if view}
+			<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+				<div class="min-w-0 lg:order-last">
+					<StaySummary
+						hotelName={hotel.name}
+						offers={kept}
+						checkIn={view.checkIn}
+						checkOut={view.checkOut}
+						party={view.party}
+						currency={view.property.currency}
+						taxNotes={view.property.taxNotes}
+						{image}
+						checkInTime={hotel.checkInTime}
+						checkOutTime={hotel.checkOutTime}
+						importantInfo={hotel.importantInfo}
+					/>
+				</div>
+				<form onsubmit={confirm} class="min-w-0">
+					<fieldset class="min-w-0 space-y-4" disabled={pending || session.booked}>
+						<section class="card grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
+							<h2 class="text-xl sm:col-span-2">Who’s staying</h2>
+							<div><label class="label" for="g-fn">First name</label><input id="g-fn" class="input min-h-11 text-base" bind:value={draft.guest.firstName} required maxlength="60" autocomplete="given-name" /></div>
+							<div><label class="label" for="g-ln">Last name</label><input id="g-ln" class="input min-h-11 text-base" bind:value={draft.guest.lastName} required maxlength="60" autocomplete="family-name" /></div>
+							<div><label class="label" for="g-em">Email</label><input id="g-em" class="input min-h-11 text-base" type="email" pattern="[^@\s]+@[^@\s]+\.[^@\s]+" title="Enter an address like name@example.com" bind:value={draft.guest.email} required maxlength="254" autocomplete="email" /></div>
+							<div><label class="label" for="g-ph">Phone (optional)</label><input id="g-ph" class="input min-h-11 text-base" type="tel" pattern="[0-9+\(\)\-.\s]*" title="Digits, spaces and + ( ) - . only" bind:value={draft.guest.phone} maxlength="40" autocomplete="tel" /></div>
+							<div class="sm:col-span-2"><label class="label" for="g-no">Special requests (optional)</label><textarea id="g-no" class="input text-base" rows="2" bind:value={draft.notes} maxlength="500"></textarea></div>
+						</section>
+
+						<section class="card space-y-4 p-5 sm:p-6">
+							<h2 class="text-xl">Billing</h2>
+							<div><label class="label" for="b-ad">Billing address</label><textarea id="b-ad" class="input text-base" rows="2" bind:value={draft.billing.address} required maxlength="400" autocomplete="billing street-address"></textarea></div>
+							<label class="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" class="h-5 w-5 accent-brand-600" bind:checked={sameName} /> Bill to the guest named above</label>
+							{#if !sameName}
+								<div><label class="label" for="b-na">Billing name</label><input id="b-na" class="input min-h-11 text-base" bind:value={draft.billing.name} required maxlength="120" autocomplete="billing name" /></div>
+							{/if}
+							<details open={draft.billing.company !== '' || draft.billing.taxId !== ''}>
+								<summary class="cursor-pointer py-3 text-sm text-brand-700">Add a company or tax ID</summary>
+								<div class="grid gap-4 pt-1 sm:grid-cols-2">
+									<div><label class="label" for="b-co">Company</label><input id="b-co" class="input min-h-11 text-base" bind:value={draft.billing.company} maxlength="160" autocomplete="billing organization" /></div>
+									<div><label class="label" for="b-tx">Tax ID</label><input id="b-tx" class="input min-h-11 text-base" bind:value={draft.billing.taxId} maxlength="40" /></div>
+								</div>
+							</details>
+						</section>
+
+						<section class="card p-5 sm:p-6">
+							<fieldset class="min-w-0 space-y-3 text-sm">
+								<legend class="mb-3 text-xl">Payment</legend>
+								<label class="flex cursor-pointer items-start gap-3 rounded border border-slate-300 p-4 has-checked:border-brand-600 has-checked:bg-brand-50">
+									<input type="radio" class="mt-0.5 h-5 w-5 accent-brand-600" name="payment" value="PAY_AT_HOTEL" bind:group={draft.paymentChoice} />
+									<span><span class="block text-base font-semibold">{BOOKING_PAYMENT_LABEL.PAY_AT_HOTEL}</span><span class="text-slate-600">Nothing to pay now.</span></span>
+								</label>
+								{#if view.property.bankTransferDetails}
+									<label class="flex cursor-pointer items-start gap-3 rounded border border-slate-300 p-4 has-checked:border-brand-600 has-checked:bg-brand-50">
+										<input type="radio" class="mt-0.5 h-5 w-5 accent-brand-600" name="payment" value="BANK_TRANSFER" bind:group={draft.paymentChoice} />
+										<span><span class="block text-base font-semibold">{BOOKING_PAYMENT_LABEL.BANK_TRANSFER}</span><span class="text-slate-600">Deposit of {formatMoney(cartDeposit(kept), view.property.currency)} now, the rest at the hotel.</span></span>
+									</label>
+									{#if draft.paymentChoice === 'BANK_TRANSFER'}
+										<div class="space-y-2 rounded bg-slate-50 p-4">
+											<p class="font-semibold">Deposit now: {formatMoney(cartDeposit(kept), view.property.currency)} (first night{kept.length > 1 ? ' of each room' : ''}, incl. taxes)</p>
+											<p>Balance at the hotel: {formatMoney(cartTotal(kept) - cartDeposit(kept), view.property.currency)}</p>
+											<p class="break-words whitespace-pre-line">{view.property.bankTransferDetails}</p>
+											<p class="text-slate-600">Use your booking code as the payment reference. It is shown after you confirm.</p>
+										</div>
+									{/if}
+								{/if}
+							</fieldset>
+						</section>
+
+						<section class="card space-y-3 p-5 text-sm sm:p-6">
+							{#if hotel.bookingTerms}
+								<details>
+									<summary class="cursor-pointer py-3 text-brand-700">Read the booking terms</summary>
+									<p class="mt-1 break-words whitespace-pre-line">{hotel.bookingTerms}</p>
+								</details>
+								<label class="flex min-h-11 items-center gap-3"><input type="checkbox" class="h-5 w-5 accent-brand-600" bind:checked={agreed} required /> I agree to the booking terms</label>
+							{/if}
+							<ErrorNote {error} />
+							<button class="btn-primary min-h-12 w-full text-base">{pending ? 'Please wait…' : `Confirm booking · ${formatMoney(cartTotal(kept), view.property.currency)}`}</button>
+						</section>
+					</fieldset>
+				</form>
+			</div>
+		{:else if pending}
+			<p role="status" class="text-sm text-slate-500">Checking availability…</p>
+		{:else}
+			<ErrorNote {error} />
+			<button type="button" class="btn-primary mt-3" onclick={load}>Retry</button>
+		{/if}
+	</div>
 </main>

@@ -11,6 +11,7 @@
 	import { SearchAvailability, type AvailabilityOffer, type AvailabilityView } from '$lib/features/booking-engine/search-availability/contract';
 	import { createBookingSession, RENEWED_MESSAGE } from '$lib/features/booking-engine/session.svelte';
 	import GuestPicker from '$lib/features/booking-engine/ui/GuestPicker.svelte';
+	import LoginDialog from '$lib/features/booking-engine/ui/LoginDialog.svelte';
 	import HoldTimer from '$lib/features/booking-engine/ui/HoldTimer.svelte';
 	import PhotoGallery from '$lib/features/booking-engine/ui/PhotoGallery.svelte';
 	import { cartTotal, fromNightCents, loadDraft, resolveCart, saveDraft, stepPath } from '$lib/features/booking-engine/wizard';
@@ -53,8 +54,16 @@
 	/** Bumped to remount the calendar, so it refetches. */
 	let calendarVersion = $state(0);
 	let dialog = $state<HTMLDialogElement>();
+	/** The rate a logged-out guest tried to book. */
+	let loginFor = $state<AvailabilityOffer | null>(null);
 	let roomsSection = $state<HTMLElement>();
 	let bottomBarHeight = $state(0);
+	// The layout pads the page by this much, so the fixed booking bar never covers the footer.
+	$effect(() => {
+		const root = document.documentElement.style;
+		root.setProperty('--bottom-bar', `${view && cart.length ? bottomBarHeight : 0}px`);
+		return () => root.removeProperty('--bottom-bar');
+	});
 
 	const band = 'grid gap-4 border-t border-slate-200 py-8 md:grid-cols-[14rem_minmax(0,1fr)]';
 	const money = (c: number) => formatMoney(c, property.currency);
@@ -74,6 +83,13 @@
 		void resync();
 		return session.leave;
 	});
+
+	async function afterLogin() {
+		// Read before clearing: the template's copy follows `loginFor`.
+		const wanted = loginFor;
+		loginFor = null;
+		if (wanted) await openPicker(wanted);
+	}
 
 	function setCart(offers: AvailabilityOffer[]) {
 		cart = offers;
@@ -160,6 +176,10 @@
 	}
 
 	async function openPicker(offer: AvailabilityOffer) {
+		if (!data.account) {
+			loginFor = offer;
+			return;
+		}
 		picking = offer;
 		// With rooms in the cart, start from their stay; otherwise the guest picks.
 		[pickIn, pickOut] = cart.length ? [draft.checkIn, draft.checkOut] : [null, null];
@@ -334,6 +354,16 @@
 	{/if}
 </main>
 
+{#if loginFor}
+	<LoginDialog
+		slug={data.slug}
+		hotelName={property.name}
+		mailEnabled={data.mailEnabled}
+		onclose={() => (loginFor = null)}
+		onlogin={afterLogin}
+	/>
+{/if}
+
 {#if picking}
 	<dialog bind:this={dialog} onclose={() => (picking = null)} aria-labelledby="pick-title" class="m-auto max-h-[calc(100dvh-1rem)] w-[min(40rem,calc(100vw-1rem))] overflow-y-auto rounded-lg p-3 shadow-xl backdrop:bg-slate-900/50 sm:p-4">
 		<form onsubmit={addRoom} class="space-y-2">
@@ -354,7 +384,6 @@
 {/if}
 
 {#if view && cart.length}
-	<div style:height="{bottomBarHeight}px"></div>
 	<section aria-label="Your booking" bind:offsetHeight={bottomBarHeight} class="fixed inset-x-0 bottom-0 border-t border-slate-200 bg-white shadow-lg">
 		<div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-8">
 			<ul class="max-h-32 min-w-0 flex-1 basis-72 overflow-y-auto text-sm">

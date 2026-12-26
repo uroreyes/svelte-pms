@@ -1,58 +1,25 @@
 <script lang="ts">
 	import { photoPath } from '$lib/shared/domain/photo';
-	import { onMount } from 'svelte';
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import { enhance } from '$app/forms';
-	import { goto } from '$app/navigation';
-	import type { ApiError } from '$lib/shared/cqrs/contract';
-	import { formatDate } from '$lib/shared/domain/dates';
+	import { diffDays, formatDate } from '$lib/shared/domain/dates';
 	import { formatMoney } from '$lib/shared/domain/money';
 	import { appPath } from '$lib/shared/paths';
-	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
+	import AuthPanels from '$lib/features/booking-engine/ui/AuthPanels.svelte';
+	import HeldCountdown from '$lib/features/booking-engine/ui/HeldCountdown.svelte';
 	import StatusBadge from '$lib/shared/ui/StatusBadge.svelte';
-	import { createBookingSession, RENEWED_MESSAGE } from '$lib/features/booking-engine/session.svelte';
-	import HoldTimer from '$lib/features/booking-engine/ui/HoldTimer.svelte';
-	import { clearDone, clearDraft, loadDraft, stepPath } from '$lib/features/booking-engine/wizard';
+	import { stepPath } from '$lib/features/booking-engine/wizard';
 
 	let { data, form } = $props();
 	let pending = $state(false);
-	let holdError = $state<ApiError | null>(null);
-	// svelte-ignore state_referenced_locally
-	const session = createBookingSession(data.slug);
-
-	onMount(() => {
-		void hold();
-		return session.leave;
-	});
-
-	/** Show the countdown of the rooms already picked. Also runs on Refresh after the hold expired. */
-	async function hold() {
-		const draft = loadDraft(data.slug);
-		if (!draft.holdId || !draft.checkIn || !draft.checkOut || draft.rooms.length === 0) return;
-		holdError = null;
-		session.stop();
-		const r = await session.hold(draft);
-		if (r && !r.ok) holdError = r.error.code === 'CONFLICT' ? { ...r.error, message: 'Your rooms are no longer held. Choose them again on the hotel page.' } : r.error;
-	}
+	const roomPhoto = (name: string) => {
+		const photo = data.hotel.roomTypes.find((t) => t.name === name)?.photos[0];
+		return photo ? appPath(photoPath(data.slug, photo.id)) : null;
+	};
 
 	const submit: SubmitFunction = () => {
 		pending = true;
 		return async ({ update }) => {
-			await update();
-			pending = false;
-		};
-	};
-
-	// Shared computers: the next guest must not see this one's details.
-	const logout: SubmitFunction = () => {
-		pending = true;
-		return async ({ result, update }) => {
-			if (result.type === 'redirect') {
-				clearDraft(data.slug);
-				clearDone(data.slug);
-				session.stop();
-				holdError = null;
-			}
 			await update();
 			pending = false;
 		};
@@ -67,128 +34,99 @@
 
 <svelte:head><title>{data.account ? 'My account' : 'Log in'} · {data.hotel.property.name}</title></svelte:head>
 
-<main class="mx-auto max-w-5xl space-y-6 p-4 sm:p-8">
-	<div class="space-y-1">
-		<h1 class="text-2xl font-semibold">{data.account ? 'My account' : 'Log in or create an account'}</h1>
-		{#if !data.account && data.next}<p class="text-sm text-slate-600">You need an account to finish your booking.</p>{/if}
-		<HoldTimer deadline={session.deadline} onrefresh={hold} />
-		{#if session.renewed}<p role="status" class="text-sm text-amber-800">{RENEWED_MESSAGE}</p>{/if}
-	</div>
-	<ErrorNote error={holdError} />
-
-	{#if data.account}
-		<section class="card space-y-3 p-4 text-sm">
-			<div>
-				<p class="font-semibold break-words">{data.account.firstName} {data.account.lastName}</p>
-				<p class="break-words text-slate-600">{data.account.email}</p>
-			</div>
-			{#if data.mailEnabled && !data.account.emailVerified}
-				<form method="POST" action="?/resend" use:enhance={submit} class="space-y-2">
-					<p>Confirm your email with the link we send to this address.</p>
-					{@render failure('resend')}
-					{#if form?.action === 'resend' && form.done}<p role="status" class="text-emerald-800">{form.message}</p>{/if}
-					<button class="btn-secondary" disabled={pending}>Resend</button>
-				</form>
-			{/if}
-			<div class="flex flex-wrap items-center gap-3">
+{#if data.account}
+	<main class="min-h-[calc(100dvh-3rem)] bg-slate-50">
+		<div class="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-8 sm:py-10">
+			<div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+				<div>
+					<h1 class="text-3xl sm:text-4xl">Hello, {data.account.firstName}</h1>
+					<p class="break-all text-slate-600">{data.account.email}</p>
+				</div>
+				<!-- Remounted on login/logout, so a cleared draft drops its countdown. -->
+				{#key data.account.email}<div class="text-sm"><HeldCountdown slug={data.slug} /></div>{/key}
 				{#if data.next}<a class="btn-primary" href={appPath(stepPath(data.slug, data.next))}>Continue to checkout</a>{/if}
-				<form method="POST" action="?/logout" use:enhance={logout}>
-					<button class="btn-secondary" disabled={pending}>Log out</button>
-				</form>
 			</div>
-			{@render failure('logout')}
-		</section>
 
-		<section class="space-y-3">
-			<h2 class="font-semibold">My bookings</h2>
-			{#if !data.mine}
-				<p role="alert" class="text-sm text-rose-800">Your bookings could not be loaded. Refresh the page to try again.</p>
-			{:else if data.mine.bookings.length === 0}
-				<p class="text-sm text-slate-600">No bookings yet. Rooms you book while logged in are listed here.</p>
-			{:else}
-				{@const currency = data.mine.currency}
-				<ul class="space-y-3 text-sm">
-					{#each data.mine.bookings as b (b.confirmationCode)}
-						<li class="card space-y-2 p-4">
-							<div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-								<p class="font-mono font-semibold">{b.confirmationCode}</p>
-								<p>{formatDate(b.checkIn)} → {formatDate(b.checkOut)}</p>
-							</div>
-							<ul class="space-y-1">
-								{#each b.rooms as room, i (i)}
-									<li class="flex items-center justify-between gap-3"><span class="min-w-0 break-words">{room.roomTypeName}</span><StatusBadge status={room.status} /></li>
-								{/each}
-							</ul>
-							<p class="text-right">Total <b>{formatMoney(b.totalCents, currency)}</b></p>
-						</li>
-					{/each}
-				</ul>
+			{#if data.mailEnabled && !data.account.emailVerified}
+				<form method="POST" action="?/resend" use:enhance={submit} class="flex flex-wrap items-center justify-between gap-3 rounded bg-amber-50 px-4 py-3 text-sm text-amber-900">
+					<p>Confirm your email with the link we send to this address.</p>
+					<button class="btn-secondary" disabled={pending}>{pending ? 'Sending…' : 'Resend link'}</button>
+					<div class="w-full empty:hidden">
+						{@render failure('resend')}
+						{#if form?.action === 'resend' && form.done}<p role="status" class="text-emerald-800">{form.message}</p>{/if}
+					</div>
+				</form>
 			{/if}
-		</section>
-	{:else}
-		<div class="grid items-start gap-4 md:grid-cols-2">
-			<form method="POST" action="?/login" use:enhance={submit} class="card space-y-3 p-4">
-				<h2 class="font-semibold">Log in</h2>
-				{@render failure('login')}
-				<input type="hidden" name="next" value={data.next ?? ''} />
-				<div>
-					<label class="label" for="l-em">Email</label>
-					<input class="input" id="l-em" name="email" type="email" autocomplete="email" required maxlength="254" value={form?.email ?? ''} />
-				</div>
-				<div>
-					<label class="label" for="l-pw">Password</label>
-					<input class="input" id="l-pw" name="password" type="password" autocomplete="current-password" required maxlength="200" />
-				</div>
-				<button class="btn-primary w-full" disabled={pending}>Log in</button>
-				{#if data.mailEnabled}
-					<p class="text-sm"><a class="text-brand-700 hover:underline" href={appPath(`/book/${data.slug}/account/reset`)}>Forgot password?</a></p>
-				{/if}
-			</form>
 
-			<form method="POST" action="?/signup" use:enhance={submit} class="card space-y-3 p-4">
-				<h2 class="font-semibold">Create account</h2>
-				{@render failure('signup')}
-				<input type="hidden" name="next" value={data.next ?? ''} />
-				<div class="grid gap-3 sm:grid-cols-2">
-					<div>
-						<label class="label" for="s-fn">First name</label>
-						<input class="input" id="s-fn" name="firstName" autocomplete="given-name" required maxlength="60" pattern=".*\S.*" title="Enter a name" />
+			<section class="space-y-3">
+				<h2 class="text-xl">My bookings</h2>
+				{#if !data.mine}
+					<p role="alert" class="text-sm text-rose-800">Your bookings could not be loaded. Refresh the page to try again.</p>
+				{:else if data.mine.bookings.length === 0}
+					<div class="card space-y-3 p-6 text-sm">
+						<p class="text-slate-600">No bookings yet. Rooms you book while logged in are listed here.</p>
+						<a class="btn-primary" href={appPath(`/book/${data.slug}`)}>See rooms</a>
 					</div>
-					<div>
-						<label class="label" for="s-ln">Last name</label>
-						<input class="input" id="s-ln" name="lastName" autocomplete="family-name" required maxlength="60" pattern=".*\S.*" title="Enter a name" />
-					</div>
-				</div>
-				<div>
-					<label class="label" for="s-em">Email</label>
-					<input class="input" id="s-em" name="email" type="email" autocomplete="email" required maxlength="254" />
-				</div>
-				<div>
-					<label class="label" for="s-pw">Password (at least 8 characters)</label>
-					<input class="input" id="s-pw" name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="200" />
-				</div>
-				<button class="btn-primary w-full" disabled={pending}>Create account</button>
-			</form>
+				{:else}
+					{@const currency = data.mine.currency}
+					<ul class="space-y-4 text-sm">
+						{#each data.mine.bookings as b (b.confirmationCode)}
+							{@const image = roomPhoto(b.rooms[0]?.roomTypeName ?? '')}
+							{@const nights = diffDays(b.checkIn, b.checkOut)}
+							<li class="card overflow-hidden sm:flex">
+								{#if image}<img src={image} alt={b.rooms[0]?.roomTypeName ?? ''} loading="lazy" class="h-40 w-full object-cover sm:h-auto sm:w-56 sm:shrink-0" />{/if}
+								<div class="min-w-0 flex-1 space-y-4 p-5">
+									<ul class="space-y-1">
+										{#each b.rooms as room, i (i)}
+											<li class="flex items-center justify-between gap-3"><h3 class="min-w-0 text-lg break-words">{room.roomTypeName}</h3><StatusBadge status={room.status} /></li>
+										{/each}
+									</ul>
+									<dl class="flex flex-wrap gap-x-10 gap-y-3">
+										<div><dt class="text-slate-500">Check-in</dt><dd class="text-base font-semibold">{formatDate(b.checkIn)}</dd></div>
+										<div><dt class="text-slate-500">Check-out</dt><dd class="text-base font-semibold">{formatDate(b.checkOut)}</dd></div>
+										<div><dt class="text-slate-500">Stay</dt><dd class="text-base">{nights} night{nights === 1 ? '' : 's'}</dd></div>
+									</dl>
+									<div class="flex flex-wrap items-baseline justify-between gap-3 border-t border-slate-200 pt-3">
+										<p class="text-slate-600">Booking code <span class="font-mono font-semibold text-slate-900">{b.confirmationCode}</span></p>
+										<p class="text-slate-600">Total <span class="text-xl font-semibold text-slate-900">{formatMoney(b.totalCents, currency)}</span></p>
+									</div>
+								</div>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</section>
+		</div>
+	</main>
+{:else}
+	{@const photo = data.hotel.photos[1] ?? data.hotel.photos[0]}
+	<main class="grid min-h-[calc(100dvh-3rem)] lg:grid-cols-2">
+		<div class="flex flex-col justify-center p-4 py-8 sm:p-8">
+			<div class="mx-auto w-full max-w-sm space-y-4">
+				<p class="font-semibold text-brand-700">{data.hotel.property.name}</p>
+				{#if data.next}<p class="text-sm text-slate-600">Log in to finish your booking.</p>{/if}
+				<HeldCountdown slug={data.slug} />
+				<AuthPanels slug={data.slug} mailEnabled={data.mailEnabled} titleTag="h1" next={data.next} />
+			</div>
 		</div>
 
-		{@const photo = data.hotel.photos[1] ?? data.hotel.photos[0]}
 		<!-- shortcut: static sample promo, shown to real guests; replace or remove before launch (make it editable in Setup if it changes often). -->
-		<aside aria-label="Sample promotion" class="grid overflow-hidden rounded bg-brand-700 text-white md:grid-cols-2">
-			<div class="space-y-3 p-6 sm:p-8">
+		<aside aria-label="Sample promotion" class="relative isolate flex min-h-96 flex-col justify-end overflow-hidden bg-brand-700 p-6 text-white sm:p-10 lg:order-first">
+			{#if photo}
+				<img src={appPath(photoPath(data.slug, photo.id))} alt={photo.alt || data.hotel.property.name} class="absolute inset-0 -z-20 h-full w-full object-cover" />
+				<div class="absolute inset-0 -z-10 bg-gradient-to-t from-slate-950/90 via-slate-950/60 to-slate-950/10"></div>
+			{/if}
+			<div class="max-w-md space-y-3">
 				<p class="inline-block rounded-sm border border-white/60 px-2 py-0.5 text-xs">Sample promo · not an active offer</p>
 				<h2 class="text-3xl leading-tight text-balance sm:text-4xl">Stay three nights by the harbor, breakfast on us</h2>
-				<p class="text-brand-100">A slower morning, included with longer stays at {data.hotel.property.name}.</p>
+				<p>A slower morning, included with longer stays at {data.hotel.property.name}.</p>
 				<a class="inline-flex min-h-11 items-center rounded-sm bg-white px-5 text-sm font-semibold text-brand-700 hover:bg-brand-50" href={appPath(`/book/${data.slug}#rooms`)}>See rooms</a>
+				<ul class="space-y-1 border-t border-white/30 pt-3 text-sm">
+					<li>Your bookings in one place</li>
+					<li>Checkout with your name and email filled in</li>
+					<li>Rooms held while you finish</li>
+				</ul>
 			</div>
-			{#if photo}
-				<img src={appPath(photoPath(data.slug, photo.id))} alt={photo.alt || data.hotel.property.name} class="h-48 w-full object-cover md:h-full md:max-h-80" />
-			{/if}
 		</aside>
-
-		<ul class="grid gap-4 border-t border-slate-200 pt-6 text-sm sm:grid-cols-3">
-			<li><p class="font-semibold">Your bookings in one place</p><p class="text-slate-600">Everything you book while logged in is listed in your account.</p></li>
-			<li><p class="font-semibold">Faster checkout</p><p class="text-slate-600">Your name and email are filled in for you.</p></li>
-			<li><p class="font-semibold">Rooms held while you finish</p><p class="text-slate-600">The countdown shows how long your selection is reserved.</p></li>
-		</ul>
-	{/if}
-</main>
+	</main>
+{/if}

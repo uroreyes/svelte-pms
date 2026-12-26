@@ -9,7 +9,7 @@ import type { DB } from './db/client';
 import { auditEvent, booking, guest as guestTable, guestAccount, guestSession, guestToken, reservation } from './db/schema';
 import { executeCommand, executePublicCommand, executePublicQuery } from './cqrs/execute';
 import { DomainError } from './cqrs/errors';
-import { loginGuest, registerGuest, requestPasswordReset, resetPassword, sendVerification, verifyEmail } from './auth/guest-account';
+import { changePassword, loginGuest, registerGuest, requestPasswordReset, resetPassword, sendVerification, updateProfile, verifyEmail } from './auth/guest-account';
 import { createGuestSession, resolveGuestSession, revokeGuestSession, type GuestAccount } from './auth/guest-session';
 import { verifyPassword } from './auth/password';
 import { createSession, hashToken, resolveSession } from './auth/session';
@@ -335,5 +335,47 @@ describe.skipIf(!TEST_DB_URL)('booking needs a guest account', () => {
 		for (const secret of [PASSWORD, NEW_PASSWORD, r.token, session.token, box.token(0), box.token(1)]) {
 			expect(trail).not.toContain(secret);
 		}
+	});
+});
+
+describe.skipIf(!TEST_DB_URL)('my profile', () => {
+	it('changes the name freely but the email only with the password, then asks for confirmation again', async () => {
+		const f = await one();
+		const r = await register(f);
+		const other = await register(f);
+		const box = outbox();
+		await askReset(f, r.email, box.mail);
+		await db.update(guestAccount).set({ emailVerifiedAt: new Date() }).where(eq(guestAccount.id, r.accountId));
+		const input = { firstName: ' Bea ', lastName: 'Reyes', email: r.email, currentPassword: '' };
+
+		expect(await updateProfile(db, r.accountId, input)).toEqual({ emailChanged: false });
+		expect(await accountRow(r.accountId)).toMatchObject({ firstName: 'Bea', lastName: 'Reyes' });
+		expect((await accountRow(r.accountId)).emailVerifiedAt).not.toBeNull();
+
+		const email = newEmail();
+		expect((await failure(updateProfile(db, r.accountId, { ...input, email }))).code).toBe('VALIDATION');
+		expect((await failure(updateProfile(db, r.accountId, { ...input, email: other.email, currentPassword: PASSWORD }))).code).toBe('CONFLICT');
+		expect(await accountRow(r.accountId)).toMatchObject({ email: r.email });
+		expect(await tokens(r.accountId)).toHaveLength(1);
+
+		expect(await updateProfile(db, r.accountId, { ...input, email: email.toUpperCase(), currentPassword: PASSWORD })).toEqual({ emailChanged: true });
+		expect(await accountRow(r.accountId)).toMatchObject({ email, emailVerifiedAt: null });
+		expect(await tokens(r.accountId)).toHaveLength(0);
+		await login(f, email);
+	});
+
+	it('changes the password, keeping this session and signing out the others', async () => {
+		const f = await one();
+		const r = await register(f);
+		await login(f, r.email);
+		const wrong = { currentPassword: 'wrong-password', newPassword: NEW_PASSWORD };
+		expect((await failure(changePassword(db, r.accountId, r.token, wrong))).code).toBe('VALIDATION');
+		expect(await sessions(r.accountId)).toHaveLength(2);
+		expect((await failure(changePassword(db, r.accountId, r.token, { currentPassword: PASSWORD, newPassword: 'short' }))).code).toBe('VALIDATION');
+
+		await changePassword(db, r.accountId, r.token, { currentPassword: PASSWORD, newPassword: NEW_PASSWORD });
+		expect((await sessions(r.accountId)).map((s) => s.id)).toEqual([hashToken(r.token)]);
+		await failure(login(f, r.email));
+		await login(f, r.email, NEW_PASSWORD);
 	});
 });

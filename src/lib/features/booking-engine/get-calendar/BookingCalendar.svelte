@@ -23,6 +23,8 @@
 	let month = $state<string | null>(checkIn?.slice(0, 7) ?? null);
 	let cache = $state.raw(new Map<string, CalendarDay>());
 	let error = $state<ApiError | null>(null);
+	/** Requests in flight: quick month clicks can overlap. */
+	let loading = $state(0);
 
 	const nextOf = (m: string) => addDays(monthBounds(m).to, 1).slice(0, 7);
 	const prevOf = (m: string) => addDays(`${m}-01`, -1).slice(0, 7);
@@ -32,7 +34,9 @@
 
 	async function load() {
 		error = null;
+		loading++;
 		const r = await ask(GetBookingCalendar, { property: slug, roomTypeId, holdId, from: month ? `${month}-01` : undefined });
+		loading--;
 		if (!r.ok) {
 			error = r.error;
 			return;
@@ -73,7 +77,11 @@
 	}
 </script>
 
-<div role="group" aria-label="Stay dates" class="space-y-2">
+<div role="group" aria-label="Stay dates" class="space-y-2" aria-busy={loading > 0}>
+	<!-- Always takes its space, so nothing moves when it appears. -->
+	<div class="h-1 overflow-hidden rounded-full {loading ? 'bg-brand-100' : ''}" role={loading ? 'progressbar' : undefined} aria-label={loading ? 'Loading dates' : undefined}>
+		{#if loading}<div class="bar h-full w-1/3 rounded-full bg-brand-600"></div>{/if}
+	</div>
 	<ErrorNote {error} />
 	{#if error}<button type="button" class="btn-secondary" onclick={load}>Retry</button>{/if}
 
@@ -83,7 +91,7 @@
 			<button type="button" class="btn-secondary absolute top-0 left-0 h-8 w-8 justify-center p-0" aria-label="Previous month" disabled={current <= info.today.slice(0, 7)} onclick={() => show(prevOf(current))}>‹</button>
 			<button type="button" class="btn-secondary absolute top-0 right-0 h-8 w-8 justify-center p-0" aria-label="Next month" disabled={`${nextOf(current)}-01` > addDays(info.today, CALENDAR_MAX_AHEAD_DAYS)} onclick={() => show(nextOf(current))}>›</button>
 
-		<div class="grid gap-4 sm:grid-cols-2">
+		<div class="grid gap-4 transition-opacity sm:grid-cols-2 {loading ? 'opacity-60' : ''}">
 			{#each [current, nextOf(current)] as m, i (m)}
 				{@const bounds = monthBounds(m)}
 				<div class={i === 1 ? 'hidden sm:block' : ''}>
@@ -139,3 +147,23 @@
 		<p class="text-sm text-slate-500">Loading calendar…</p>
 	{/if}
 </div>
+
+<style>
+	.bar {
+		animation: slide 1s ease-in-out infinite;
+	}
+	@keyframes slide {
+		from {
+			transform: translateX(-100%);
+		}
+		to {
+			transform: translateX(300%);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.bar {
+			animation: none;
+			width: 100%;
+		}
+	}
+</style>
