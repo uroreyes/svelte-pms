@@ -52,7 +52,7 @@
 		<ul class="space-y-1">
 			{#each blocks as b (b.id)}
 				<li class="flex items-center gap-3">
-					Room {b.room}: {b.label} ({b.checkIn} → {b.checkOut})
+					Room {b.room}: {b.label} ({formatDate(b.checkIn)} → {formatDate(b.checkOut)})
 					{#if canManage}<button class="text-xs text-brand-700 hover:underline" onclick={() => confirm('Reopen this room?') && unblock.run({ blockId: b.id })}>Reopen</button>{/if}
 				</li>
 			{/each}

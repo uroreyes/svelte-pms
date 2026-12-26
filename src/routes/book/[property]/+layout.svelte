@@ -2,19 +2,25 @@
 	import '@fontsource-variable/karla';
 	import '@fontsource-variable/newsreader';
 	import { page } from '$app/state';
-	import { appPath } from '$lib/shared/paths';
+	import { appPath, routePath } from '$lib/shared/paths';
 	import './guest.css';
 
 	let { children, data } = $props();
 	const base = $derived(`/book/${page.params.property}`);
+	const current = $derived(routePath(page.url.pathname));
+	const links = $derived([
+		{ href: base, label: 'Rooms', active: current === base },
+		{ href: `${base}/confirmation`, label: 'Find my booking', active: current.startsWith(`${base}/confirmation`) },
+		{ href: `${base}/account`, label: data.account ? 'My account' : 'Log in', active: current.startsWith(`${base}/account`) }
+	]);
 </script>
 
 <div class="guest min-h-dvh">
 	<nav aria-label="Booking" class="border-b border-slate-200">
 		<div class="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 text-sm sm:px-8">
-			<a class="py-3 font-semibold hover:text-brand-600" href={appPath(base)}>Rooms</a>
-			<a class="py-3 text-slate-600 hover:text-brand-600" href={appPath(`${base}/confirmation`)}>Find my booking</a>
-			<a class="py-3 text-slate-600 hover:text-brand-600" href={appPath(`${base}/account`)}>{data.account ? 'My account' : 'Log in'}</a>
+			{#each links as link (link.href)}
+				<a class="py-3 hover:text-brand-600 {link.active ? 'font-semibold' : 'text-slate-600'}" aria-current={link.active ? 'page' : undefined} href={appPath(link.href)}>{link.label}</a>
+			{/each}
 		</div>
 	</nav>
 	{@render children()}

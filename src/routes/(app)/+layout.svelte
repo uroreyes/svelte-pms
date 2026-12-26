@@ -12,8 +12,8 @@
 
 <div class="min-h-screen">
 	<header class="no-print border-b border-slate-200 bg-slate-900 text-white">
-		<div class="mx-auto flex max-w-[1600px] items-center gap-4 px-4">
-			<nav class="nav-scroll flex min-w-0 flex-1 overflow-x-auto text-sm" aria-label="Main">
+		<div class="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-4 px-4 sm:flex-nowrap">
+			<nav class="nav-scroll order-last flex min-w-0 basis-full flex-wrap text-sm sm:order-none sm:flex-1 sm:basis-0 sm:flex-nowrap sm:overflow-x-auto" aria-label="Main">
 				{#each visible as item (item.href)}
 					<a
 						href={appPath(item.href)}
@@ -22,7 +22,7 @@
 					>
 				{/each}
 			</nav>
-			<div class="flex shrink-0 items-center gap-3 text-xs text-slate-300">
+			<div class="ml-auto flex shrink-0 items-center gap-3 py-2 text-xs text-slate-300 sm:py-0">
 				<a href={appPath('/account/password')} class="whitespace-nowrap hover:text-white" title="Change password · {data.actor.name} · {STAFF_ROLE_LABEL[data.actor.role]} · {data.property.name}">{data.actor.name}</a>
 				<form method="POST" action={appPath('/logout')}><button class="rounded border border-slate-600 px-2 py-1 whitespace-nowrap hover:bg-slate-800">Sign out</button></form>
 			</div>

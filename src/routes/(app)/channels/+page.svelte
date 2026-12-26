@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatDate } from '$lib/shared/domain/dates';
 	import { page } from '$app/state';
 	import { SOURCE_LABEL } from '$lib/shared/domain/enums';
 	import { can } from '$lib/shared/domain/permissions';
@@ -99,7 +100,7 @@
 				{#each c.recent as o (o.id)}
 					<tr>
 						<td class="text-xs">{SOURCE_LABEL[o.channelName]} · {o.roomTypeName}</td>
-						<td class="text-xs whitespace-nowrap">{o.fromDate} → {o.toDate}</td>
+						<td class="text-xs whitespace-nowrap">{formatDate(o.fromDate)} → {formatDate(o.toDate)}</td>
 						<td><StatusBadge status={o.status} /></td>
 						<td class="text-xs text-slate-500">{o.lastError ?? ''}</td>
 					</tr>

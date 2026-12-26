@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { DOW_SHORT } from '$lib/shared/domain/dates';
+	import { DOW_SHORT, formatDate } from '$lib/shared/domain/dates';
 	import { appPath } from '$lib/shared/paths';
 	import type { TapeBar, TapeChartView } from './contract';
 
@@ -30,14 +30,14 @@
 		<a
 			href={appPath(`/reservations/${b.id}`)}
 			{style}
-			title="{b.label} · {b.checkIn} → {b.checkOut} · {b.status}{b.overbooked ? ' · OVERBOOKED' : ''}"
+			title="{b.label} · {formatDate(b.checkIn)} → {formatDate(b.checkOut)} · {b.status}{b.overbooked ? ' · OVERBOOKED' : ''}"
 			class="z-10 mx-0.5 my-1 truncate rounded px-2 py-1 text-xs font-medium text-white shadow-sm {barColor[b.status]}
 				{b.continuesBefore ? 'rounded-l-none' : ''} {b.continuesAfter ? 'rounded-r-none' : ''} {b.overbooked ? 'ring-2 ring-rose-500 ring-offset-1' : ''}"
 		>
 			{b.label}
 		</a>
 	{:else}
-		<div {style} title="Closed: {b.label} ({b.checkIn} → {b.checkOut})" class="z-10 mx-0.5 my-1 truncate rounded px-2 py-1 text-xs font-medium text-white {barColor.MAINTENANCE}">
+		<div {style} title="Closed: {b.label} ({formatDate(b.checkIn)} → {formatDate(b.checkOut)})" class="z-10 mx-0.5 my-1 truncate rounded px-2 py-1 text-xs font-medium text-white {barColor.MAINTENANCE}">
 			🔧 {b.label}
 		</div>
 	{/if}

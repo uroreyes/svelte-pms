@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatDate } from '$lib/shared/domain/dates';
 	import { goto } from '$app/navigation';
 	import { SOURCE_LABEL } from '$lib/shared/domain/enums';
 	import { formatMoney } from '$lib/shared/domain/money';
@@ -22,9 +23,9 @@
 
 <svelte:head><title>Insights</title></svelte:head>
 
-<PageHeader title="Insights" subtitle="{d.from} → {d.to}">
+<PageHeader title="Insights" subtitle="{formatDate(d.from)} → {formatDate(d.to)}">
 	{#snippet actions()}
-		<form class="flex gap-2" onsubmit={(e) => { e.preventDefault(); goto(`?from=${from}&to=${to}`); }}>
+		<form class="flex flex-wrap gap-2" onsubmit={(e) => { e.preventDefault(); goto(`?from=${from}&to=${to}`); }}>
 			<input class="input w-auto" type="date" bind:value={from} aria-label="From" />
 			<input class="input w-auto" type="date" bind:value={to} aria-label="To" />
 			<button class="btn-secondary">Apply</button>
@@ -53,7 +54,7 @@
 				<thead><tr><th>Date</th><th class="text-right">Sold</th><th class="text-right">Available</th><th class="text-right">Occupancy</th><th class="text-right">Room revenue</th></tr></thead>
 				<tbody>
 					{#each d.daily as row (row.date)}
-						<tr><td>{row.date}</td><td class="text-right">{row.roomsSold}</td><td class="text-right">{row.available}</td><td class="text-right">{row.occupancyPct.toFixed(1)}%</td><td class="text-right">{money(row.roomRevenueCents)}</td></tr>
+						<tr><td>{formatDate(row.date)}</td><td class="text-right">{row.roomsSold}</td><td class="text-right">{row.available}</td><td class="text-right">{row.occupancyPct.toFixed(1)}%</td><td class="text-right">{money(row.roomRevenueCents)}</td></tr>
 					{/each}
 				</tbody>
 			</table>

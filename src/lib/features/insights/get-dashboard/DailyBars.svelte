@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatDate } from '$lib/shared/domain/dates';
 	/** Single-series bar chart: one hue, 4px rounded data end, 2px gaps, recessive grid, hover tooltip. */
 	let { points, format, label, max: fixedMax }: { points: { date: string; value: number; detail: string }[]; format: (v: number) => string; label: string; max?: number } = $props();
 	const W = 800;
@@ -39,7 +40,7 @@
 	</svg>
 	{#if hp && hover !== null}
 		<div class="pointer-events-none absolute top-0 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs shadow-md" style="left: {Math.min(85, ((PAD.left + hover * step) / W) * 100)}%">
-			<div class="font-semibold text-slate-900">{hp.date}</div>
+			<div class="font-semibold text-slate-900">{formatDate(hp.date)}</div>
 			<div class="text-slate-600">{hp.detail}</div>
 		</div>
 	{/if}

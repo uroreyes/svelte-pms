@@ -1,7 +1,7 @@
 <script lang="ts">
 	/** Module-level composite: renders the ledger read model and wires the line-level command slices. */
 	import { formatMoney } from '$lib/shared/domain/money';
-	import { formatDateTime } from '$lib/shared/domain/dates';
+	import { formatDateTime, formatDate } from '$lib/shared/domain/dates';
 	import { createAction } from '$lib/shared/ui/action.svelte';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import StatusBadge from '$lib/shared/ui/StatusBadge.svelte';
@@ -70,7 +70,7 @@
 	<ErrorNote {error} />
 	{#if inHouse && ledger.unpostedNights.length > 0}
 		<div class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
-			<span>{ledger.unpostedNights.length} room night(s) not posted ({ledger.unpostedNights[0]}{ledger.unpostedNights.length > 1 ? ` … ${ledger.unpostedNights.at(-1)}` : ''})</span>
+			<span>{ledger.unpostedNights.length} room night(s) not posted ({formatDate(ledger.unpostedNights[0]!)}{ledger.unpostedNights.length > 1 ? ` … ${formatDate(ledger.unpostedNights.at(-1)!)}` : ''})</span>
 			<div class="flex gap-2">
 				{#if postableNow.length > 0}
 					<button class="btn-secondary" disabled={postNights.pending} onclick={() => postNights.run({ reservationId: ledger.reservationId, through: ledger.businessDate })}>Post through today</button>

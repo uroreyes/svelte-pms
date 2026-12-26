@@ -66,7 +66,7 @@
 	<p class="mb-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">⚠ Overbooked: this channel booking arrived when no inventory was left. Relocate or upgrade the guest.</p>
 {/if}
 
-<div class="grid gap-4 lg:grid-cols-[1fr_380px]">
+<div class="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
 	<div class="space-y-4">
 		<section class="card grid gap-4 p-4 sm:grid-cols-4">
 			<div><div class="label">Stay</div><div class="text-sm">{formatDate(r.checkIn)} → {formatDate(r.checkOut)}</div><div class="text-xs text-slate-500">{r.nights} night(s)</div></div>

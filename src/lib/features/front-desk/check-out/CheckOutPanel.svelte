@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatDate } from '$lib/shared/domain/dates';
 	import { formatMoney } from '$lib/shared/domain/money';
 	import { PAYMENT_METHODS, type PaymentMethod } from '$lib/shared/domain/enums';
 	import { createAction } from '$lib/shared/ui/action.svelte';
@@ -42,7 +43,7 @@
 	{#if early}
 		<label class="flex items-start gap-2 rounded-md bg-slate-50 px-3 py-2 text-xs">
 			<input type="checkbox" bind:checked={releaseUnusedNights} class="mt-0.5" />
-			<span><b>Early departure</b> (booked until {checkOut}) — release unused nights to inventory and void their room charges. The remaining balance is collected with the method below.</span>
+			<span><b>Early departure</b> (booked until {formatDate(checkOut)}) — release unused nights to inventory and void their room charges. The remaining balance is collected with the method below.</span>
 		</label>
 	{/if}
 	{#if unpostedNights > 0 && !releaseUnusedNights}

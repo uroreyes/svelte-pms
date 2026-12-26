@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { appPath } from '$lib/shared/paths';
 	import { RESERVATION_STATUSES, SOURCE_LABEL } from '$lib/shared/domain/enums';
-	import { todayIn } from '$lib/shared/domain/dates';
+	import { todayIn, formatDate } from '$lib/shared/domain/dates';
 	import { can } from '$lib/shared/domain/permissions';
 	import PageHeader from '$lib/shared/ui/PageHeader.svelte';
 	import StatusBadge from '$lib/shared/ui/StatusBadge.svelte';
@@ -63,7 +63,7 @@
 					<td class="font-mono text-xs"><a href={appPath(`/reservations/${r.id}`)} class="text-brand-700 hover:underline">{r.confirmationCode}</a></td>
 					<td>{r.guestName}{#if r.overbooked}<span class="ml-2 rounded bg-rose-100 px-1.5 text-xs text-rose-700">overbooked</span>{/if}</td>
 					<td>{r.roomNumber ? `${r.roomNumber} · ` : ''}{r.roomTypeName}</td>
-					<td class="whitespace-nowrap">{r.checkIn} → {r.checkOut}</td>
+					<td class="whitespace-nowrap">{formatDate(r.checkIn)} → {formatDate(r.checkOut)}</td>
 					<td>{SOURCE_LABEL[r.source]}</td>
 					<td><StatusBadge status={r.status} /></td>
 				</tr>

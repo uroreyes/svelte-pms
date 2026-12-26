@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { formatDateTime } from '$lib/shared/domain/dates';
+	import { formatDateTime, formatDate } from '$lib/shared/domain/dates';
 	import { formatMoney } from '$lib/shared/domain/money';
 	import { can } from '$lib/shared/domain/permissions';
 	import { appPath } from '$lib/shared/paths';
@@ -24,7 +24,7 @@
 
 <svelte:head><title>Reports</title></svelte:head>
 
-<PageHeader title="Cashier report" subtitle="Payments, refunds and voids · {r.from} → {r.to} ({r.timezone})">
+<PageHeader title="Cashier report" subtitle="Payments, refunds and voids · {formatDate(r.from)} → {formatDate(r.to)} ({r.timezone})">
 	{#snippet actions()}
 		<form class="flex flex-wrap gap-2" onsubmit={apply}>
 			<input class="input w-auto" type="date" bind:value={filters.from} aria-label="From" />

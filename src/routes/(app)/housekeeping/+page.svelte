@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatDate } from '$lib/shared/domain/dates';
 	import { appPath } from '$lib/shared/paths';
 	import { HOUSEKEEPING_STATUSES, type HousekeepingStatus } from '$lib/shared/domain/enums';
 	import { can } from '$lib/shared/domain/permissions';
@@ -21,7 +22,7 @@
 
 <svelte:head><title>Housekeeping</title></svelte:head>
 
-<PageHeader title="Housekeeping" subtitle="Business date {data.board.businessDate} · {HOUSEKEEPING_STATUSES.map((s) => `${counts[s]} ${s.toLowerCase().replace('_', ' ')}`).join(' · ')}" />
+<PageHeader title="Housekeeping" subtitle="Business date {formatDate(data.board.businessDate)} · {HOUSEKEEPING_STATUSES.map((s) => `${counts[s]} ${s.toLowerCase().replaceAll('_', ' ')}`).join(' · ')}" />
 <ErrorNote error={setStatus.error} />
 
 <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
@@ -33,7 +34,7 @@
 			</div>
 			<div class="mb-2 truncate text-xs text-slate-600">{room.roomTypeName}</div>
 			{#if room.occupant}
-				<a href={appPath(`/reservations/${room.occupant.reservationId}`)} class="block truncate text-xs text-emerald-800 hover:underline">● {room.occupant.guestName} → {room.occupant.checkOut}</a>
+				<a href={appPath(`/reservations/${room.occupant.reservationId}`)} class="block truncate text-xs text-emerald-800 hover:underline">● {room.occupant.guestName} → {formatDate(room.occupant.checkOut)}</a>
 			{:else if room.arrivalToday}
 				<a href={appPath(`/reservations/${room.arrivalToday.reservationId}`)} class="block truncate text-xs text-blue-800 hover:underline">↘ Arriving: {room.arrivalToday.guestName}</a>
 			{:else}
@@ -41,16 +42,16 @@
 			{/if}
 			{#if canManage}
 				<select
-					class="mt-2 w-full rounded border border-slate-300 bg-white px-1.5 py-1 text-xs"
+					class="mt-2 w-full rounded border border-slate-300 bg-white px-1.5 py-1 text-xs [@media(pointer:coarse)]:min-h-11"
 					value={room.housekeepingStatus}
 					disabled={setStatus.pending}
 					aria-label="Status for room {room.roomNumber}"
 					onchange={(e) => setStatus.run({ roomUnitId: room.id, status: e.currentTarget.value as HousekeepingStatus })}
 				>
-					{#each HOUSEKEEPING_STATUSES as s (s)}<option value={s}>{s.replace('_', ' ')}</option>{/each}
+					{#each HOUSEKEEPING_STATUSES as s (s)}<option value={s}>{s.replaceAll('_', ' ')}</option>{/each}
 				</select>
 			{:else}
-				<div class="mt-2 text-xs text-slate-600">{room.housekeepingStatus.replace('_', ' ')}</div>
+				<div class="mt-2 text-xs text-slate-600">{room.housekeepingStatus.replaceAll('_', ' ')}</div>
 			{/if}
 		</div>
 	{/each}

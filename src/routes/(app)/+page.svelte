@@ -12,7 +12,7 @@
 	import { ModifyReservation } from '$lib/features/reservations/modify-reservation/contract';
 	import { MarkNoShow } from '$lib/features/reservations/mark-no-show/contract';
 	import { can } from '$lib/shared/domain/permissions';
-	import { addDays } from '$lib/shared/domain/dates';
+	import { addDays, formatDate } from '$lib/shared/domain/dates';
 
 	let { data } = $props();
 	const ops = $derived(data.ops);
@@ -25,9 +25,9 @@
 
 	async function runAudit() {
 		if (!ops) return;
-		if (!confirm(`Post room & tax for every in-house guest for ${ops.businessDate}?`)) return;
+		if (!confirm(`Post room & tax for every in-house guest for ${formatDate(ops.businessDate)}?`)) return;
 		const r = await audit.run({});
-		if (r) auditResult = `Night audit ${r.businessDate}: posted ${r.posted} night(s) across ${r.reservations} stay(s) · ${r.noShows} no-show(s) released · ${r.overstays} overstay(s) need attention.`;
+		if (r) auditResult = `Night audit ${formatDate(r.businessDate)}: posted ${r.posted} night(s) across ${r.reservations} stay(s) · ${r.noShows} no-show(s) released · ${r.overstays} overstay(s) need attention.`;
 	}
 </script>
 
@@ -54,7 +54,7 @@
 {/snippet}
 
 {#if ops}
-<PageHeader title="Front desk" subtitle="Business date {ops.businessDate}">
+<PageHeader title="Front desk" subtitle="Business date {formatDate(ops.businessDate)}">
 	{#snippet actions()}
 		<input class="input w-auto" type="date" value={ops.date} onchange={(e) => goto(`?date=${e.currentTarget.value}`)} aria-label="Date" />
 		{#if canManage}<a class="btn-secondary" href={appPath('/reservations?new=1')}>New reservation</a>{/if}
@@ -73,7 +73,7 @@
 					{#each ops.overstays as o (o.reservationId)}
 						<li class="flex items-center justify-between gap-2">
 							<a class="underline" href={appPath(`/reservations/${o.reservationId}`)}>{o.guestName}</a>
-							<span class="text-xs text-amber-800">Room {o.roomNumber} · due out {o.checkOut}</span>
+							<span class="text-xs text-amber-800">Room {o.roomNumber} · due out {formatDate(o.checkOut)}</span>
 							{#if canManage}<button class="btn-secondary" disabled={extend.pending} onclick={() => extend.run({ reservationId: o.reservationId, checkOut: addDays(ops.businessDate, 1) })}>Extend to {addDays(ops.businessDate, 1)}</button>{/if}
 						</li>
 					{/each}
@@ -87,7 +87,7 @@
 					{#each ops.pendingNoShows as o (o.reservationId)}
 						<li class="flex items-center justify-between gap-2">
 							<a class="underline" href={appPath(`/reservations/${o.reservationId}`)}>{o.guestName}</a>
-							<span class="text-xs text-rose-800">arrival {o.checkIn} · {o.confirmationCode}</span>
+							<span class="text-xs text-rose-800">arrival {formatDate(o.checkIn)} · {o.confirmationCode}</span>
 							{#if canManage}<button class="btn-secondary" disabled={noShow.pending} onclick={() => noShow.run({ reservationId: o.reservationId })}>Mark no-show</button>{/if}
 						</li>
 					{/each}

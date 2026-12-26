@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatDate } from '$lib/shared/domain/dates';
 	import { ask } from '$lib/shared/cqrs/client';
 	import type { ApiError } from '$lib/shared/cqrs/contract';
 	import { formatMoney } from '$lib/shared/domain/money';
@@ -41,7 +42,7 @@
 		{#if room}
 			<div class="rounded-md bg-emerald-50 px-3 py-2 text-sm">
 				<div class="font-semibold">Room {room.roomNumber} · {room.guestName}</div>
-				<div class="text-xs text-slate-600">{room.confirmationCode} · departs {room.checkOut}</div>
+				<div class="text-xs text-slate-600">{room.confirmationCode} · departs {formatDate(room.checkOut)}</div>
 			</div>
 			{#key room.reservationId}
 				<PostChargeForm
