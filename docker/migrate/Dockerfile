@@ -9,6 +9,8 @@
 #   docker run --rm -e DATABASE_URL=… hotel-pms/migrate node reset-operational-data.mjs --property <slug> --operator <email> [--confirm <slug>] [--force]
 #     (go-live only; destructive — dry run without --confirm; stop the app first; see README "Operational data reset")
 #   docker run --rm -e DATABASE_URL=… -e PII_ENCRYPTION_KEY=… hotel-pms/migrate node seed-demo.mjs --property <slug> [--operator <email>] [--count <1-50>]
+#   docker run --rm -e DATABASE_URL=… hotel-pms/migrate node anonymise-guests.mjs --months <1-600> [--property <slug>] [--apply]
+#     (guest data retention; dry run without --apply, which cannot be undone)
 #   docker run --rm … hotel-pms/migrate node seed.mjs --no-demo   (setup without demo bookings)
 # Without Docker: bash scripts/ops/*.sh (README "Servers without Docker").
 # reencrypt-id-documents exit codes: 0 ok · 1 fatal (bad/missing key, DB error → chain stops)

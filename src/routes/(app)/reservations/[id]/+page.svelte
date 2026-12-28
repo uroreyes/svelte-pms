@@ -3,6 +3,7 @@
 	import { formatDate } from '$lib/shared/domain/dates';
 	import { BOOKING_PAYMENT_LABEL, SOURCE_LABEL, TRANSFER_CHANNEL_LABEL } from '$lib/shared/domain/enums';
 	import { formatMoney } from '$lib/shared/domain/money';
+	import { isAnonymised, LIVE_STATUSES } from '$lib/shared/domain/erasure';
 	import { can } from '$lib/shared/domain/permissions';
 	import { createAction } from '$lib/shared/ui/action.svelte';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
@@ -23,6 +24,7 @@
 	import { MarkNoShow } from '$lib/features/reservations/mark-no-show/contract';
 	import ConfirmTransferForm from '$lib/features/reservations/confirm-transfer/ConfirmTransferForm.svelte';
 	import AuditTrail from '$lib/features/audit/AuditTrail.svelte';
+	import EraseGuestButton from '$lib/features/guests/erase-guest/EraseGuestButton.svelte';
 
 	let { data } = $props();
 	const r = $derived(data.detail.reservation);
@@ -34,6 +36,7 @@
 	const canReservations = $derived(can(perms, 'reservations.manage'));
 	const canFrontDesk = $derived(can(perms, 'frontDesk.manage'));
 	const canFolio = $derived(can(perms, 'folio.manage'));
+	const canErase = $derived(can(perms, 'guests.erase') && !(LIVE_STATUSES as readonly string[]).includes(r.status) && !isAnonymised(g));
 	const canVoidPayments = $derived(can(perms, 'folio.voidPayment'));
 	const openFolios = $derived(ledger?.folios.filter((f) => f.status === 'OPEN') ?? []);
 	const FOLIO = ['app:folio'];
@@ -53,6 +56,7 @@
 <PageHeader title="{g.lastName}, {g.firstName}" subtitle="{r.confirmationCode} · {SOURCE_LABEL[r.source]}{r.externalRef ? ` (${r.externalRef})` : ''}">
 	{#snippet actions()}
 		<StatusBadge status={r.status} />
+		{#if canErase}{#key r.id}<EraseGuestButton reservationId={r.id} name="{g.lastName}, {g.firstName}" />{/key}{/if}
 		{#if ledger && ledger.folios.length > 0}<a class="btn-secondary" href={appPath(`/reservations/${r.id}/receipt`)} target="_blank" rel="noopener">Folio receipt</a>{/if}
 		{#if canNoShow && canReservations}
 			<button class="btn-secondary" disabled={noShow.pending} onclick={() => confirm('Mark as no-show and release the inventory?') && noShow.run({ reservationId: r.id })}>Mark no-show</button>

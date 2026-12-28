@@ -15,9 +15,9 @@ import {
 } from './permissions';
 
 describe('catalogue', () => {
-	it('has 24 unique keys, each in exactly one group', () => {
-		expect(PERMISSION_KEYS).toHaveLength(24);
-		expect(new Set(PERMISSION_KEYS).size).toBe(24);
+	it('has 25 unique keys, each in exactly one group', () => {
+		expect(PERMISSION_KEYS).toHaveLength(25);
+		expect(new Set(PERMISSION_KEYS).size).toBe(25);
 		const grouped = PERMISSION_GROUPS.flatMap((g) => g.permissions.map((p) => p.key));
 		expect([...grouped].sort()).toEqual([...PERMISSION_KEYS].sort());
 	});
@@ -77,6 +77,8 @@ describe('defaults', () => {
 		expect(DEFAULT_GRANTS.FRONT_DESK).not.toContain('staff.manage');
 		expect(DEFAULT_GRANTS.REVENUE_MANAGER).not.toContain('staff.manage');
 		expect(DEFAULT_GRANTS.POS).not.toContain('staff.manage');
+		expect(DEFAULT_GRANTS.MANAGER).toContain('guests.erase');
+		expect(DEFAULT_GRANTS.FRONT_DESK).not.toContain('guests.erase');
 	});
 	it('every editable default passes validateGrants and has no overrides', () => {
 		for (const role of EDITABLE_ROLES) {
@@ -90,7 +92,7 @@ describe('defaults', () => {
 describe('effectivePermissions', () => {
 	it('ADMIN gets all keys, overrides ignored', () => {
 		const p = effectivePermissions('ADMIN', [{ permission: 'setup.manage', granted: false }]);
-		expect(p.size).toBe(24);
+		expect(p.size).toBe(25);
 	});
 	it('MANAGER lacks staff.manage once setup.manage is revoked', () => {
 		const p = effectivePermissions('MANAGER', [{ permission: 'setup.manage', granted: false }]);

@@ -22,6 +22,7 @@ export const PERMISSION_KEYS = [
 	'reports.export',
 	'insights.view',
 	'audit.view',
+	'guests.erase',
 	'setup.manage',
 	'staff.manage',
 	'roles.manage'
@@ -125,6 +126,11 @@ export const PERMISSION_GROUPS: readonly {
 		permissions: [{ key: 'audit.view', label: 'Full audit log' }]
 	},
 	{
+		feature: 'guests',
+		label: 'Guest data',
+		permissions: [{ key: 'guests.erase', label: 'Erase guest personal data' }]
+	},
+	{
 		feature: 'setup',
 		label: 'Setup',
 		permissions: [
@@ -162,6 +168,7 @@ export const PERMISSION_REQUIRES: Readonly<Partial<Record<PermissionKey, readonl
 		'channels.manage': ['channels.view'],
 		'reports.export': ['reports.view'],
 		'audit.view': ['reservations.view'],
+		'guests.erase': ['reservations.view'],
 		'staff.manage': ['setup.manage']
 	};
 

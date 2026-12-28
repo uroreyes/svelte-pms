@@ -102,7 +102,7 @@ const probe = {
 };
 
 describe('permission coverage (no DB)', () => {
-	it('maps every contract to a permission key, public or authenticated, 74 in total', () => {
+	it('maps every contract to a permission key, public or authenticated, 76 in total', () => {
 		const mods = import.meta.glob('../features/**/contract.ts', { eager: true }) as Record<string, Record<string, unknown>>;
 		const contracts = Object.values(mods)
 			.flatMap((m) => Object.values(m))
@@ -113,8 +113,8 @@ describe('permission coverage (no DB)', () => {
 			['bookingEngine.book', 'bookingEngine.calendar', 'bookingEngine.confirmation', 'bookingEngine.hold', 'bookingEngine.hotel', 'bookingEngine.myBookings', 'bookingEngine.paymentQr', 'bookingEngine.photo', 'bookingEngine.search', 'channels.ingestReservation']
 		);
 		expect(contracts.filter((c) => c.permission === 'authenticated').map((c) => c.name)).toEqual(['account.changePassword']);
-		expect(contracts).toHaveLength(74);
-		expect(new Set(contracts.map((c) => c.name)).size).toBe(74);
+		expect(contracts).toHaveLength(76);
+		expect(new Set(contracts.map((c) => c.name)).size).toBe(76);
 	});
 
 	it('pins every contract to its permission (security contract)', () => {
@@ -150,6 +150,7 @@ describe('permission coverage (no DB)', () => {
 			'setup.uploadPaymentQr': 'setup.manage', 'setup.deletePaymentQr': 'setup.manage',
 			'access.permissions': 'roles.manage', 'access.savePermissions': 'roles.manage',
 			'staff.list': 'staff.manage', 'staff.create': 'staff.manage', 'staff.update': 'staff.manage', 'staff.resetPassword': 'staff.manage',
+			'guests.erase': 'guests.erase', 'guests.erasePreview': 'guests.erase',
 			'account.changePassword': 'authenticated'
 		};
 		const mods = import.meta.glob('../features/**/contract.ts', { eager: true }) as Record<string, Record<string, unknown>>;
@@ -160,7 +161,7 @@ describe('permission coverage (no DB)', () => {
 				actual[c.name] = c.permission;
 			}
 		}
-		expect(Object.keys(EXPECTED)).toHaveLength(74);
+		expect(Object.keys(EXPECTED)).toHaveLength(76);
 		expect(actual).toEqual(EXPECTED);
 	});
 
@@ -168,7 +169,7 @@ describe('permission coverage (no DB)', () => {
 		const stub = new Proxy({}, { get: () => { throw new Error('ADMIN must not query'); } }) as unknown as Parameters<typeof loadPermissions>[0];
 		const perms = await loadPermissions(stub, randomUUID(), 'ADMIN');
 		expect(perms).toEqual(new Set(PERMISSION_KEYS));
-		expect(perms.size).toBe(24);
+		expect(perms.size).toBe(25);
 	});
 });
 

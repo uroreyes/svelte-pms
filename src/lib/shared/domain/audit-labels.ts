@@ -23,6 +23,8 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'folio.voidPayment': 'Payment voided',
 	'frontDesk.checkIn': 'Checked in',
 	'frontDesk.checkOut': 'Checked out',
+	'guests.erase': 'Guest data erased',
+	'guests.retention': 'Guest data retention run',
 	'housekeeping.setRoomStatus': 'Room status changed',
 	'inventory.bulkUpdate': 'Inventory bulk update',
 	'inventory.bulkUpdateRatePlan': 'Rate plan override',
