@@ -8,3 +8,4 @@ node_modules
 vite.config.*.timestamp-*
 dist-tools
 /backups
+*.swp

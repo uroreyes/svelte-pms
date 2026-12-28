@@ -95,6 +95,8 @@ TEST_DATABASE_URL=postgres://pms:pms@localhost:5433/pms_test npm test
 DB integration tests are skipped when `TEST_DATABASE_URL` is unset. Migrate the test DB first:
 `DATABASE_URL=$TEST_DATABASE_URL npm run db:migrate`.
 
+GitHub Actions (`.github/workflows/ci.yml`) runs the typecheck, tests and builds on every push and pull request.
+
 ## Layout — vertical slices + CQRS
 
 ```text
@@ -203,6 +205,23 @@ APP_STOP_CMD="sudo systemctl stop svelte-pms" APP_START_CMD="sudo systemctl star
 - The app is restarted even when the reset fails. Without `APP_STOP_CMD`, stop the app yourself; the tool warns when other DB sessions are connected.
 - Backups are written with mode `600` in a `700` folder (`backups/` is git-ignored). They contain guest PII, so delete them once go-live is confirmed. Restore: `pg_restore --clean --if-exists --no-owner -d <database> <file>`.
 - `--no-backup` skips the dump (only if you already have one). The database password is passed to `pg_dump` through `PG*` environment variables, never on the command line.
+
+### Guest data retention and erasure
+
+Staff with **Erase guest** (Super admin, Manager) can erase a guest from a finished reservation; the list of affected stays is shown first. Erasure covers every stay under the same email plus the online account, and cannot be undone.
+
+Retention is a command, and nothing runs it for you:
+
+```sh
+docker compose run --rm migrate node anonymise-guests.mjs --months 24           # dry run
+docker compose run --rm migrate node anonymise-guests.mjs --months 24 --apply   # erases; schedule weekly
+```
+
+Logins do not extend retention: an old account with no recent stay is deleted unless it was signed in within the last 7 days. What stays: ledger and audit rows, invoiced billing details, and database backups.
+
+### Login lockout and error alerts
+
+10 wrong passwords lock an account for 15 minutes (an app restart clears it). Set `ALERT_EMAIL` (with `SMTP_URL`, `MAIL_FROM`, `APP_URL`) to be emailed about server errors and failed night audits.
 
 ### Operational data reset (go-live)
 

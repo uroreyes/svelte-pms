@@ -254,3 +254,25 @@ OPTIONS:
 RECOMMENDATION: A — chosen by the owner; a cap of 2 pending bookings per guest account limits abuse.
 CONSEQUENCE: Money is recorded once, at confirmation. Staff must watch "Awaiting transfer payment". The system sends no email for this flow.
 ```
+
+```text
+DECISION: Login lockout is held in memory
+STATUS: accepted (2026-12-28)
+CONTEXT: Per-address limits do not slow a distributed guess at one account.
+OPTIONS:
+  A. In-memory counter per account — no migration; cleared by a restart, per process
+  B. Columns on the account tables — survives restarts; migration and write on every failed login
+RECOMMENDATION: A — one app process today.
+CONSEQUENCE: Anyone who knows an email can lock it for 15 minutes. A second app instance needs B.
+```
+
+```text
+DECISION: Erasure anonymises guest rows and keeps the ledger
+STATUS: accepted (2026-12-28)
+CONTEXT: Guests can ask to be erased, but folio and audit rows are append-only and invoices have legal retention.
+OPTIONS:
+  A. Anonymise guest, booking and non-invoiced billing fields; delete the online account
+  B. Delete rows — breaks ledger references
+RECOMMENDATION: A — totals still reconcile.
+CONSEQUENCE: Invoiced folios keep billing name and tax details. Retention follows every chain of shared emails and accounts, so it errs towards keeping.
+```

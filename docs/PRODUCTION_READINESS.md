@@ -33,7 +33,7 @@ Effort: **S** < ½ day · **M** 1–2 days · **L** 3+ days.
 | [PR-11](#pr-11--early-departure-releases-unused-nights) | Early departure releases unused nights | P1 | S | ✅ Done (2026-11-15) |
 | [PR-12](#pr-12--booking-guarantee-deposit--cancellation-policy) | Booking guarantee / deposit + cancellation policy | P1 | L | ☐ Open |
 | [PR-13](#pr-13--guest-confirmation-emails) | Guest confirmation emails | P1 | M | 🟡 Partial (2026-12-28) |
-| [PR-14](#pr-14--booking-engine-abuse-protection) | Booking engine abuse protection | P1 | S | ☐ Open |
+| [PR-14](#pr-14--booking-engine-abuse-protection) | Booking engine abuse protection | P1 | S | 🟡 Partial (2026-12-28) |
 | [PR-15](#pr-15--multi-room-bookings) | Multi-room bookings | P1 | M | ✅ Done (2026-11-15) |
 | [PR-16](#pr-16--rate-plans--occupancy-pricing) | Rate plans & occupancy pricing | P1 | L | ✅ Done (2026-11-15) |
 | [PR-17](#pr-17--tax-model) | Tax model (multiple, per-person, inclusive) | P1 | M | ✅ Done (2026-11-15) |
@@ -41,14 +41,14 @@ Effort: **S** < ½ day · **M** 1–2 days · **L** 3+ days.
 | [PR-19](#pr-19--cashier-report--csv-exports) | Cashier / shift report + CSV exports | P1 | M | ✅ Done (2026-11-15) |
 | [PR-20](#pr-20--timestamps-in-hotel-timezone) | Timestamps in hotel timezone | P1 | S | ✅ Done (2026-11-15) |
 | [PR-21](#pr-21--encrypt-guest-id-numbers-at-rest) | Encrypt guest ID numbers at rest | P1 | M | ✅ Done (2026-11-15) |
-| [PR-22](#pr-22--pii-retention--erasure) | PII retention & erasure | P1 | M | ☐ Open |
+| [PR-22](#pr-22--pii-retention--erasure) | PII retention & erasure | P1 | M | ✅ Done (2026-12-28) |
 | [PR-23](#pr-23--operational-audit-log) | Operational audit log | P1 | M | ✅ Done (2026-11-15) |
 | [PR-24](#pr-24--dev-tooling-vulnerabilities) | Dev-tooling vulnerabilities | P2 | S | ☐ Open |
-| [PR-25](#pr-25--error-alerting--monitoring) | Error alerting & monitoring | P2 | M | ☐ Open |
-| [PR-26](#pr-26--per-account-login-lockout) | Per-account login lockout | P2 | S | ☐ Open |
+| [PR-25](#pr-25--error-alerting--monitoring) | Error alerting & monitoring | P2 | M | ✅ Done (2026-12-28) |
+| [PR-26](#pr-26--per-account-login-lockout) | Per-account login lockout | P2 | S | ✅ Done (2026-12-28) |
 | [PR-27](#pr-27--webhook-replay-window) | Webhook replay window | P2 | S | ☐ Open |
 | [PR-28](#pr-28--ssrf-dns-rebinding) | SSRF DNS-rebinding | P2 | S | ☐ Open |
-| [PR-29](#pr-29--ci--end-to-end-tests) | CI + end-to-end tests | P2 | M | ☐ Open |
+| [PR-29](#pr-29--ci--end-to-end-tests) | CI + end-to-end tests | P2 | M | 🟡 Partial (2026-12-28) |
 | [PR-30](#pr-30--svelte-check-warnings) | svelte-check warnings | P2 | S | ☐ Open |
 
 **Progress (2026-11-15):** P1 batch 1 shipped — PR-07, 08, 09, 10, 11, 19, 20 done; PR-18 partial. Tests: 49 passing (13 new integration cases in `src/lib/server/daily-ops.integration.test.ts`). Migration `drizzle/0002_daily_ops.sql`.
@@ -307,7 +307,9 @@ cancellation, pre-arrival, receipt. Store the send status per reservation.
 ---
 
 ### PR-14 · Booking engine abuse protection
-**Status:** ☐ Open · **Sev:** P1 · **Effort:** S
+**Status:** 🟡 Partial (2026-12-28) · **Sev:** P1 · **Effort:** S
+
+> 2026-12-28: Upcoming unpaid bookings are capped at 3 per guest account and per contact email. Still open: captcha (owner chose none for now).
 
 > 2026-12-26: room holds add per-address limits (10 held rooms, 30 hold requests/min). CAPTCHA still open.
 
@@ -430,7 +432,9 @@ store `last4` separately for display · a migration encrypts existing rows · ke
 ---
 
 ### PR-22 · PII retention & erasure
-**Status:** ☐ Open · **Sev:** P1 · **Effort:** M
+**Status:** ✅ Done (2026-12-28) · **Sev:** P1 · **Effort:** M
+
+> 2026-12-28: Manual erase with preview (Super admin, Manager) and `anonymise-guests --months N [--apply]` (dry run by default). Ledger rows unchanged; invoiced folios keep billing name and tax details. Retention runs only when scheduled (PR-05 open).
 
 > 2026-12-26: `guest_account` holds name, email and password hash: include it in retention/erasure.
 
@@ -479,7 +483,9 @@ All are **dev-only**: the app image has no `node_modules`, and migrate ships onl
 ---
 
 ### PR-25 · Error alerting & monitoring
-**Status:** ☐ Open · **Sev:** P2 · **Effort:** M
+**Status:** ✅ Done (2026-12-28) · **Sev:** P2 · **Effort:** M
+
+> 2026-12-28: JSON error logs with request id and command name, without guest data; alert mail to `ALERT_EMAIL`, including failed night audits. Deferred: error tracker, external uptime probe, outbox `FAILED` alerts.
 
 **Problem.** Logs only go to the console (`console.error`). There's no error alerting or uptime monitoring, so a 2 a.m. failure goes unnoticed until check-in.
 
@@ -493,7 +499,9 @@ alerts on outbox `FAILED` rows and failed night audits.
 ---
 
 ### PR-26 · Per-account login lockout
-**Status:** ☐ Open · **Sev:** P2 · **Effort:** S
+**Status:** ✅ Done (2026-12-28) · **Sev:** P2 · **Effort:** S
+
+> 2026-12-28: 10 wrong passwords lock an account for 15 minutes (staff, guest, password and email change). Held in memory, so a restart clears it. No TOTP 2FA.
 
 > 2026-12-26: Also applies to guest login (per-address rate limit only).
 
@@ -534,7 +542,9 @@ alerts on outbox `FAILED` rows and failed night audits.
 ---
 
 ### PR-29 · CI + end-to-end tests
-**Status:** ☐ Open · **Sev:** P2 · **Effort:** M
+**Status:** 🟡 Partial (2026-12-28) · **Sev:** P2 · **Effort:** M
+
+> 2026-12-28: `.github/workflows/ci.yml` runs check, tests and builds. Its first run needs a push. Still open: end-to-end tests.
 
 **Problem.** There's no CI and no end-to-end UI tests; regressions in pages (like the tape-chart offset bug found during build) are only caught by eye.
 
