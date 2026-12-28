@@ -1,9 +1,15 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { query } from '$lib/shared/cqrs/contract';
-import { publicFile, readJsonBody, runAfterCommit } from './endpoint';
-import { notFound } from './errors';
+import { setAlertSink, type AlertSink } from '../observability/report';
+import { publicFile, readJsonBody, runAfterCommit, staffQuery } from './endpoint';
+import { conflict, notFound } from './errors';
+
+// The adapter tests run without a database; only authorization would read it.
+vi.mock('../domain/permissions', () => ({ loadPermissions: async () => new Set() }));
+// getDb() only builds a lazy client from this URL; nothing connects.
+vi.mock('$env/dynamic/private', () => ({ env: { DATABASE_URL: 'postgres://unused:unused@localhost:5432/unused' } }));
 
 const post = (body: string, contentType = 'application/json') =>
 	new Request('http://test/api', { method: 'POST', headers: { 'content-type': contentType }, body });
@@ -42,14 +48,6 @@ describe('publicFile', () => {
 	);
 	const get = async (id: string) =>
 		route({ url: new URL(`http://test/api/public/file?id=${id}`), getClientAddress: () => '127.0.0.1' } as unknown as RequestEvent);
-
-	// getDb() only builds a lazy client; the fake handler never touches it, so nothing connects.
-	beforeAll(() => {
-		vi.stubEnv('DATABASE_URL', 'postgres://unused:unused@localhost:5432/unused');
-	});
-	afterAll(() => {
-		vi.unstubAllEnvs();
-	});
 
 	it('serves the exact bytes with locked-down headers', async () => {
 		const res = await get('known');
@@ -122,5 +120,45 @@ describe('runAfterCommit', () => {
 		expect(runAfterCommit('test.cmd', {}, after)).toBeUndefined();
 		await settle();
 		expect(after).toHaveBeenCalledOnce();
+	});
+});
+
+describe('unhandled errors', () => {
+	const contract = (name: string) =>
+		query<null>()({ name, path: '/api/test', input: z.object({}), permission: 'authenticated' });
+	const call = async (name: string, error: Error) => {
+		const failing = contract(name);
+		const route = staffQuery(failing, async () => {
+			throw error;
+		});
+		return route({
+			url: new URL('http://test/api/test'),
+			locals: { actor: { propertyId: 'p', role: 'ADMIN' }, requestId: 'req-12345678' }
+		} as unknown as RequestEvent);
+	};
+	const sink = vi.fn<AlertSink>(async () => {});
+
+	beforeEach(() => {
+		sink.mockClear();
+		setAlertSink(sink);
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+	});
+	afterEach(() => {
+		setAlertSink(null);
+		vi.restoreAllMocks();
+	});
+	it('answers 500 and alerts with the contract name and request id', async () => {
+		const res = await call('test.boom', new Error('boom'));
+
+		expect(res.status).toBe(500);
+		expect(await res.json()).toEqual({ ok: false, error: { code: 'INTERNAL', message: 'Unexpected server error' } });
+		expect(sink).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ source: 'test.boom', requestId: 'req-12345678' }));
+	});
+
+	it('does not alert on a domain error', async () => {
+		const res = await call('test.refused', conflict('No'));
+
+		expect(res.status).toBe(409);
+		expect(sink).not.toHaveBeenCalled();
 	});
 });

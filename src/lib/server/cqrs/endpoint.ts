@@ -46,12 +46,12 @@ export async function readJsonBody(request: Request, maxBytes = MAX_BODY_BYTES):
 	}
 }
 
-async function respond<T>(name: string, run: () => Promise<T>, okStatus = 200): Promise<Response> {
+async function respond<T>(name: string, run: () => Promise<T>, okStatus = 200, requestId?: string): Promise<Response> {
 	try {
 		const data = await run();
 		return json({ ok: true, data } satisfies ApiResult<T>, { status: okStatus, headers: { 'cache-control': 'no-store' } });
 	} catch (e) {
-		const { status, error } = toApiError(e, name);
+		const { status, error } = toApiError(e, name, requestId);
 		return json({ ok: false, error } satisfies ApiResult<T>, { status, headers: { 'cache-control': 'no-store' } });
 	}
 }
@@ -80,8 +80,11 @@ function guardRate(event: RequestEvent, bucket: string, limit: number, windowMs:
 
 export function staffQuery<C extends QueryContract>(contract: C, handler: QueryHandler<C>): RequestHandler {
 	return (event) =>
-		respond(contract.name, () =>
-			executeQuery(contract, handler, searchParamsToObject(event.url.searchParams), { db: getDb(), actor: event.locals.actor })
+		respond(
+			contract.name,
+			() => executeQuery(contract, handler, searchParamsToObject(event.url.searchParams), { db: getDb(), actor: event.locals.actor }),
+			200,
+			event.locals?.requestId
 		);
 }
 
@@ -91,21 +94,29 @@ export function staffCommand<C extends CommandContract>(
 	opts?: { maxBodyBytes?: number; after?: AfterCommit<ResultOf<C>> }
 ): RequestHandler {
 	return (event) =>
-		respond(contract.name, async () => {
-			const result = await executeCommand(contract, handler, await readJsonBody(event.request, opts?.maxBodyBytes), {
-				db: getDb(),
-				actor: event.locals.actor,
-				idempotencyKey: event.request.headers.get('idempotency-key') ?? undefined
-			});
-			runAfterCommit(contract.name, result, opts?.after);
-			return result;
-		});
+		respond(
+			contract.name,
+			async () => {
+				const result = await executeCommand(contract, handler, await readJsonBody(event.request, opts?.maxBodyBytes), {
+					db: getDb(),
+					actor: event.locals.actor,
+					idempotencyKey: event.request.headers.get('idempotency-key') ?? undefined
+				});
+				runAfterCommit(contract.name, result, opts?.after);
+				return result;
+			},
+			200,
+			event.locals?.requestId
+		);
 }
 
 export function staffCommandNoTx<C extends CommandContract>(contract: C, handler: NonTxCommandHandler<C>): RequestHandler {
 	return (event) =>
-		respond(contract.name, async () =>
-			executeNonTxCommand(contract, handler, await readJsonBody(event.request), { db: getDb(), actor: event.locals.actor })
+		respond(
+			contract.name,
+			async () => executeNonTxCommand(contract, handler, await readJsonBody(event.request), { db: getDb(), actor: event.locals.actor }),
+			200,
+			event.locals?.requestId
 		);
 }
 
@@ -115,10 +126,15 @@ interface PublicOptions {
 
 export function publicQuery<C extends QueryContract>(contract: C, handler: PublicQueryHandler<C>, opts: PublicOptions): RequestHandler {
 	return (event) =>
-		respond(contract.name, () => {
-			guardRate(event, contract.name, opts.rate.limit, opts.rate.windowMs);
-			return executePublicQuery(contract, handler, searchParamsToObject(event.url.searchParams), { db: getDb(), account: event.locals?.guestAccount });
-		});
+		respond(
+			contract.name,
+			() => {
+				guardRate(event, contract.name, opts.rate.limit, opts.rate.windowMs);
+				return executePublicQuery(contract, handler, searchParamsToObject(event.url.searchParams), { db: getDb(), account: event.locals?.guestAccount });
+			},
+			200,
+			event.locals?.requestId
+		);
 }
 
 /** Public query whose result is served as raw bytes; errors keep the JSON shape. */
@@ -140,7 +156,7 @@ export function publicFile<C extends QueryContract<z.ZodType, { contentType: str
 				}
 			});
 		} catch (e) {
-			return respond(contract.name, () => Promise.reject(e));
+			return respond(contract.name, () => Promise.reject(e), 200, event.locals?.requestId);
 		}
 	};
 }
@@ -163,7 +179,8 @@ export function publicCommand<C extends CommandContract>(
 				runAfterCommit(contract.name, result, opts.after);
 				return result;
 			},
-			201
+			201,
+			event.locals?.requestId
 		);
 }
 

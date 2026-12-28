@@ -2,6 +2,8 @@
 import { env } from '$env/dynamic/private';
 import { parseKeyring, type PiiKeyring } from '$lib/server/security/crypto';
 import { mailSettings, smtpMailer, type GuestMail } from '$lib/server/mail';
+import { alertSinkFrom } from '$lib/server/observability/alert-mail';
+import type { AlertSink } from '$lib/server/observability/report';
 
 export function channelSecret(): string {
 	const secret = env.CHANNEL_WEBHOOK_SECRET ?? '';
@@ -34,4 +36,9 @@ export function guestMail(): GuestMail | null {
 		mail = { send: smtpMailer(settings.url, settings.from), appUrl: settings.appUrl };
 	}
 	return mail;
+}
+
+/** Error alert sink: mail to ALERT_EMAIL (rule in alertSinkFrom). */
+export function alertSink(): AlertSink | null {
+	return alertSinkFrom(env.ALERT_EMAIL, guestMail());
 }

@@ -9,7 +9,7 @@ import { IngestOtaReservation } from '$lib/features/channels/ingest-ota-webhook/
 import { ingestOtaReservation } from '$lib/features/channels/ingest-ota-webhook/handler.server';
 
 /** Inbound OTA webhook. Body must be signed: `X-PMS-Signature: sha256=<hex HMAC of raw body>`. */
-export const POST: RequestHandler = async ({ request }) =>
+export const POST: RequestHandler = async ({ request, locals }) =>
 	respond(IngestOtaReservation.name, async () => {
 		const raw = await request.text();
 		if (raw.length > 64 * 1024) throw new DomainError('VALIDATION', 'Payload too large');
@@ -23,4 +23,4 @@ export const POST: RequestHandler = async ({ request }) =>
 			throw new DomainError('VALIDATION', 'Malformed JSON body');
 		}
 		return executePublicCommand(IngestOtaReservation, ingestOtaReservation, body, { db: getDb() });
-	});
+	}, 200, locals?.requestId);

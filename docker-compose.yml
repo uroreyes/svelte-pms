@@ -43,6 +43,11 @@ services:
       SEED_DEMO: ${SEED_DEMO:-false}
       PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:?set PII_ENCRYPTION_KEY in .env (<keyId>:<base64 32 bytes>)}
       PII_ENCRYPTION_PREVIOUS_KEYS: ${PII_ENCRYPTION_PREVIOUS_KEYS:-}
+      # Night audit failure alert mail only (empty = off; see .env.example).
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      APP_URL: ${APP_URL:-}
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
     depends_on:
       db:
         condition: service_healthy
@@ -67,6 +72,8 @@ services:
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-}
       APP_URL: ${APP_URL:-}
+      # Error alerts (handler failures, failed night audit) go to this address. Empty = no alert mail.
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
     expose:
       - '3000'
     depends_on:

@@ -4,16 +4,27 @@
  *   DATABASE_URL=… npm run night-audit 2026-11-20 (explicit date)
  * Charges are attributed to each property's inactive is_system user.
  */
+import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { createDb } from '$lib/server/db/client';
 import { property, staffUser } from '$lib/server/db/schema';
 import { executeCommand } from '$lib/server/cqrs/execute';
 import { RunNightAudit } from '$lib/features/folio/run-night-audit/contract';
 import { runNightAudit } from '$lib/features/folio/run-night-audit/handler.server';
+import { mailSettings, smtpMailer } from '$lib/server/mail';
+import { alertSinkFrom } from '$lib/server/observability/alert-mail';
+import { reportError, setAlertSink } from '$lib/server/observability/report';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('DATABASE_URL is not set');
 const { db, close } = createDb(url, { max: 2 });
+
+/** Mail settings come from process.env here because this script is bundled without $env. */
+function alertSinkFromEnv() {
+	const settings = mailSettings(process.env);
+	const mail = settings ? { send: smtpMailer(settings.url, settings.from), appUrl: settings.appUrl } : null;
+	return alertSinkFrom(process.env.ALERT_EMAIL, mail);
+}
 
 async function main() {
 	const businessDate = process.argv[2];
@@ -34,8 +45,9 @@ async function main() {
 }
 
 main()
-	.catch((e) => {
-		console.error(e);
+	.catch(async (e: unknown) => {
+		setAlertSink(alertSinkFromEnv());
+		await reportError(e, { source: 'night-audit', requestId: randomUUID() });
 		process.exitCode = 1;
 	})
 	.finally(close);

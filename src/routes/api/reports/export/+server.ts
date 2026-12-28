@@ -20,7 +20,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 			}
 		});
 	} catch (e) {
-		const { status, error } = toApiError(e, ExportDataset.name);
+		const { status, error } = toApiError(e, ExportDataset.name, locals.requestId);
 		return json({ ok: false, error }, { status });
 	}
 };

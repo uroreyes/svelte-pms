@@ -1,5 +1,6 @@
 import type { ApiError, ErrorCode } from '$lib/shared/cqrs/contract';
 import { PG, pgErrorCode } from '../db/pg-errors';
+import { reportError } from '../observability/report';
 
 export class DomainError extends Error {
 	constructor(
@@ -29,8 +30,8 @@ const HTTP_STATUS: Record<ErrorCode, number> = {
 	INTERNAL: 500
 };
 
-/** Maps any thrown value to a safe API error. Unknown errors are logged, never leaked. */
-export function toApiError(e: unknown, context: string): { status: number; error: ApiError } {
+/** Maps any thrown value to a safe API error. Unknown errors are reported, never leaked. */
+export function toApiError(e: unknown, context: string, requestId?: string): { status: number; error: ApiError } {
 	if (e instanceof DomainError) {
 		return { status: HTTP_STATUS[e.code], error: { code: e.code, message: e.message, details: e.details } };
 	}
@@ -44,6 +45,6 @@ export function toApiError(e: unknown, context: string): { status: number; error
 		case PG.CHECK_VIOLATION:
 			return { status: 422, error: { code: 'VALIDATION', message: 'A data constraint was violated' } };
 	}
-	console.error(`[${context}] unhandled error`, e);
+	void reportError(e, { source: context, ...(requestId ? { requestId } : {}) });
 	return { status: 500, error: { code: 'INTERNAL', message: 'Unexpected server error' } };
 }
