@@ -12,7 +12,8 @@
 	const current = $derived(routePath(page.url.pathname));
 	const links = $derived([
 		{ href: base, label: 'Rooms', active: current === base },
-		{ href: `${base}/confirmation`, label: 'Find my booking', active: current.startsWith(`${base}/confirmation`) },
+		// Logged-in guests search from My bookings.
+		...(data.account ? [] : [{ href: `${base}/confirmation`, label: 'Find my booking', active: current.startsWith(`${base}/confirmation`) }]),
 		{ href: `${base}/account`, label: data.account ? 'My account' : 'Log in', active: current.startsWith(`${base}/account`) }
 	]);
 </script>

@@ -17,13 +17,13 @@
 
 <svelte:window bind:scrollY />
 
-<footer class="mt-auto border-t border-slate-200 bg-white">
+<footer class="mt-auto bg-brand-700 text-white">
 	<div class="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 px-4 py-5 sm:flex-row sm:px-8">
-		<p class="text-sm text-slate-600">© {new Date().getFullYear()} {name}. All rights reserved.</p>
+		<p class="text-sm">© {new Date().getFullYear()} {name}. All rights reserved.</p>
 		<ul class="flex">
 			{#each socials as s (s.label)}
 				<li>
-					<a class="flex size-11 items-center justify-center text-slate-900 hover:text-brand-600" href={s.href} target="_blank" rel="noopener noreferrer" aria-label="{s.label} (opens in a new tab)">
+					<a class="flex size-11 items-center justify-center rounded hover:bg-white/15" href={s.href} target="_blank" rel="noopener noreferrer" aria-label="{s.label} (opens in a new tab)">
 						<svg aria-hidden="true" class="size-5" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d={s.d} /></svg>
 					</a>
 				</li>

@@ -6,12 +6,19 @@
 	import { formatMoney } from '$lib/shared/domain/money';
 	import { appPath } from '$lib/shared/paths';
 	import AuthPanels from '$lib/features/booking-engine/ui/AuthPanels.svelte';
+	import BookingLookup from '$lib/features/booking-engine/ui/BookingLookup.svelte';
+	import Tabs from '$lib/features/booking-engine/ui/Tabs.svelte';
 	import HeldCountdown from '$lib/features/booking-engine/ui/HeldCountdown.svelte';
 	import StatusBadge from '$lib/shared/ui/StatusBadge.svelte';
 	import { stepPath } from '$lib/features/booking-engine/wizard';
 
 	let { data, form } = $props();
 	let pending = $state(false);
+	const tabs = [
+		{ id: 'mine', label: 'My bookings' },
+		{ id: 'find', label: 'Find another booking' }
+	] as const;
+	let tab = $state<(typeof tabs)[number]['id']>('mine');
 	const roomPhoto = (name: string) => {
 		const photo = data.hotel.roomTypes.find((t) => t.name === name)?.photos[0];
 		return photo ? appPath(photoPath(data.slug, photo.id)) : null;
@@ -58,8 +65,9 @@
 				</form>
 			{/if}
 
-			<section class="space-y-3">
-				<h2 class="text-xl">My bookings</h2>
+			<Tabs label="Booking sections" {tabs} bind:active={tab} />
+
+			<section aria-label="My bookings" class="space-y-3" hidden={tab !== 'mine'}>
 				{#if !data.mine}
 					<p role="alert" class="text-sm text-rose-800">Your bookings could not be loaded. Refresh the page to try again.</p>
 				{:else if data.mine.bookings.length === 0}
@@ -95,6 +103,11 @@
 						{/each}
 					</ul>
 				{/if}
+			</section>
+
+			<section aria-label="Find another booking" class="space-y-3" hidden={tab !== 'find'}>
+				<p class="text-sm text-slate-600">For a booking that is not under My bookings, enter its confirmation code. Change the last name if it was booked under another one.</p>
+				<BookingLookup slug={data.slug} initialLastName={data.account.lastName} />
 			</section>
 		</div>
 	</main>
