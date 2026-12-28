@@ -8,7 +8,7 @@ import type { IsoDate } from '$lib/shared/domain/dates';
 import type { FolioItemType, PaymentKind, PaymentMethod } from '$lib/shared/domain/enums';
 import { applyTaxes, type TaxLine, type TaxRule } from '$lib/shared/domain/tax';
 import type { Tx } from '../db/client';
-import { folio, folioItem, folioItemTax, folioPayment, reservation, reservationNight, roomUnit } from '../db/schema';
+import { booking, folio, folioItem, folioItemTax, folioPayment, guest, reservation, reservationNight, roomUnit } from '../db/schema';
 import { conflict, notFound } from '../cqrs/errors';
 import type { ReservationRow } from './reservations';
 
@@ -50,6 +50,41 @@ export async function openFolio(
 ): Promise<string> {
 	const [row] = await tx.insert(folio).values(input).returning({ id: folio.id });
 	return row!.id;
+}
+
+/** Existing primary folio, or a new 'Guest' one. Caller must hold the reservation lock. */
+export async function ensurePrimaryFolio(tx: Tx, res: Pick<ReservationRow, 'id' | 'propertyId' | 'guestId' | 'bookingId'>): Promise<string> {
+	const [existing] = await tx
+		.select({ id: folio.id })
+		.from(folio)
+		.where(and(eq(folio.reservationId, res.id), eq(folio.propertyId, res.propertyId), eq(folio.isPrimary, true)))
+		.limit(1);
+	if (existing) return existing.id;
+
+	const [g] = await tx
+		.select({ firstName: guest.firstName, lastName: guest.lastName })
+		.from(guest)
+		.where(and(eq(guest.id, res.guestId), eq(guest.propertyId, res.propertyId)));
+	if (!g) throw notFound('Guest');
+	// Online bookings carry the payer's billing details; every room of the booking gets the same prefill.
+	const [billing] = res.bookingId
+		? await tx
+				.select({ name: booking.billingName, company: booking.billingCompany, address: booking.billingAddress, taxId: booking.billingTaxId })
+				.from(booking)
+				.where(and(eq(booking.id, res.bookingId), eq(booking.propertyId, res.propertyId)))
+		: [];
+
+	return openFolio(tx, {
+		propertyId: res.propertyId,
+		reservationId: res.id,
+		label: 'Guest',
+		payerName: billing?.name || `${g.firstName} ${g.lastName}`,
+		companyName: billing?.company,
+		taxId: billing?.taxId,
+		billingAddress: billing?.address,
+		isPrimary: true,
+		receivesRoomCharges: true
+	});
 }
 
 async function bumpTotals(tx: Tx, folioId: string, chargesDelta: number, paymentsDelta: number): Promise<void> {

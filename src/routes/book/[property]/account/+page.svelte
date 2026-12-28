@@ -86,7 +86,7 @@
 								<div class="min-w-0 flex-1 space-y-4 p-5">
 									<ul class="space-y-1">
 										{#each b.rooms as room, i (i)}
-											<li class="flex items-center justify-between gap-3"><h3 class="min-w-0 text-lg break-words">{room.roomTypeName}</h3><StatusBadge status={room.status} /></li>
+											<li class="flex items-center justify-between gap-3"><h3 class="min-w-0 text-lg break-words">{room.roomTypeName}</h3><StatusBadge status={room.status} label={room.status === 'PENDING' ? 'AWAITING PAYMENT' : undefined} /></li>
 										{/each}
 									</ul>
 									<dl class="flex flex-wrap gap-x-10 gap-y-3">
@@ -98,6 +98,12 @@
 										<p class="text-slate-600">Booking code <span class="font-mono font-semibold text-slate-900">{b.confirmationCode}</span></p>
 										<p class="text-slate-600">Total <span class="text-xl font-semibold text-slate-900">{formatMoney(b.totalCents, currency)}</span></p>
 									</div>
+									{#if b.rooms.some((room) => room.status === 'PENDING')}
+										<p class="flex flex-wrap items-center gap-x-2 text-amber-800">
+											<span class="font-semibold">Awaiting payment confirmation</span>
+											<a class="underline" href={appPath(`/book/${data.slug}/confirmation?code=${encodeURIComponent(b.confirmationCode)}`)}>Payment instructions</a>
+										</p>
+									{/if}
 								</div>
 							</li>
 						{/each}

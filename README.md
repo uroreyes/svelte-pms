@@ -181,6 +181,8 @@ Retried staff actions (payments, refunds, folio and POS charges, new reservation
 
 Online booking needs a guest account (email + password), separate from staff logins. Confirmation and password-reset mail is sent only when `SMTP_URL` (`smtp://` or `smtps://`), `MAIL_FROM` and `APP_URL` (public address incl. any sub-path) are all set; without them sign-up and booking still work but a forgotten password cannot be recovered. Local test mail: set `SMTP_URL=smtp://mailpit:1025`, `MAIL_FROM=bookings@harbor.test`, `APP_URL=http://localhost:8088` in `.env`, run `docker compose --profile mail up -d`, and read it at http://localhost:8025.
 
+GCash / bank transfer appears at checkout once **Setup → Property** has a payment email and either a QR image (GCash or bank) or bank details text. Such bookings stay pending until front desk confirms them with the guest's transaction code, or rejects them.
+
 Online booking holds a guest's rooms while they check out (Setup → Property → Room hold time, 1–60 minutes, default 10). Confirm is safe to retry: the same hold cannot book twice.
 
 Hotel page photos are managed in Setup: JPEG, PNG or WebP (resized in the browser to 360 KB), 12 per gallery, public on the booking page.

@@ -243,3 +243,14 @@ OPTIONS:
 RECOMMENDATION: B — one mechanism, and only the eight commands that need it store request hashes.
 CONSEQUENCE: A new unsafe command must set the flag, and its input must not contain values derived from the read model. Keys live in tab memory and are kept 24 h.
 ```
+
+```text
+DECISION: GCash / bank transfer bookings wait for front desk confirmation
+STATUS: accepted (2026-12-28)
+CONTEXT: Guests pay by QR outside the app and email proof, so nothing can verify payment automatically. The old bank deposit option confirmed instantly and recorded no money.
+OPTIONS:
+  A. PENDING reservation that holds the room until staff confirm or reject — simple, no scheduler; unpaid bookings need manual rejection
+  B. Auto-release after N hours — frees rooms itself; needs a scheduler and expiry rules
+RECOMMENDATION: A — chosen by the owner; a cap of 2 pending bookings per guest account limits abuse.
+CONSEQUENCE: Money is recorded once, at confirmation. Staff must watch "Awaiting transfer payment". The system sends no email for this flow.
+```

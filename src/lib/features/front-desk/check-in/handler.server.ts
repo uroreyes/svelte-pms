@@ -1,10 +1,10 @@
 import { loadTaxRules } from '$lib/server/domain/taxes';
 import { and, eq, ne } from 'drizzle-orm';
 import { nightsOf } from '$lib/shared/domain/dates';
-import { booking, guest, reservation } from '$lib/server/db/schema';
+import { guest, reservation } from '$lib/server/db/schema';
 import type { CommandHandler } from '$lib/server/cqrs/execute';
 import { conflict, invalid } from '$lib/server/cqrs/errors';
-import { lockReservationFolios, openFolio, postRoomNights } from '$lib/server/domain/folio';
+import { ensurePrimaryFolio, lockReservationFolios, postRoomNights } from '$lib/server/domain/folio';
 import { businessDate, loadProperty } from '$lib/server/domain/property';
 import { lockReservation } from '$lib/server/domain/reservations';
 import { lockAssignableUnit } from '$lib/server/domain/rooms';
@@ -46,35 +46,16 @@ export function makeCheckIn(keyring: () => PiiKeyring): CommandHandler<typeof Ch
 				depositReference: input.depositReference ?? null
 			})
 			.where(eq(reservation.id, res.id));
-		const [g] = await db
+		await db
 			.update(guest)
 			.set({
 				idDocumentType: input.idDocumentType,
 				idDocumentNumber: encryptField(ring, input.idDocumentNumber, `guest:${res.guestId}`),
 				idDocumentLast4: idDocumentLast4(input.idDocumentNumber)
 			})
-			.where(eq(guest.id, res.guestId))
-			.returning({ firstName: guest.firstName, lastName: guest.lastName });
+			.where(eq(guest.id, res.guestId));
 
-		// Online bookings carry the payer's billing details; every room of the booking gets the same prefill.
-		const [billing] = res.bookingId
-			? await db
-					.select({ name: booking.billingName, company: booking.billingCompany, address: booking.billingAddress, taxId: booking.billingTaxId })
-					.from(booking)
-					.where(and(eq(booking.id, res.bookingId), eq(booking.propertyId, actor.propertyId)))
-			: [];
-
-		const folioId = await openFolio(db, {
-			propertyId: p.id,
-			reservationId: res.id,
-			label: 'Guest',
-			payerName: billing?.name || `${g!.firstName} ${g!.lastName}`,
-			companyName: billing?.company,
-			taxId: billing?.taxId,
-			billingAddress: billing?.address,
-			isPrimary: true,
-			receivesRoomCharges: true
-		});
+		const folioId = await ensurePrimaryFolio(db, res);
 
 		// UPFRONT: whole stay now. NIGHTLY: only nights already elapsed (late arrival); the rest via night audit.
 		const nights = nightsOf(res.checkIn, res.checkOut);

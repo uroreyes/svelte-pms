@@ -7,6 +7,7 @@
 	import { formatMoney } from '$lib/shared/domain/money';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import { GetConfirmation, type BookingConfirmationView } from '$lib/features/booking-engine/get-confirmation/contract';
+	import TransferInstructions from '$lib/features/booking-engine/ui/TransferInstructions.svelte';
 
 	let { slug, initialCode = '', initialLastName = '' }: { slug: string; initialCode?: string; initialLastName?: string } = $props();
 
@@ -21,6 +22,8 @@
 		booking = r.ok ? r.data : null;
 		error = r.ok ? null : r.error;
 	}
+
+	const roomStatusText = (status: string) => (status === 'PENDING' ? 'awaiting payment confirmation' : status.replace('_', ' ').toLowerCase());
 </script>
 
 <form onsubmit={lookup} class="card space-y-3 p-4">
@@ -37,11 +40,25 @@
 		<ul class="divide-y divide-slate-100">
 			{#each booking.rooms as room (room.confirmationCode)}
 				<li class="flex justify-between py-1.5">
-					<span>{room.roomTypeName} · {room.ratePlanName} <span class="text-xs text-slate-500">({room.adults} adult(s){room.children ? `, ${room.children} child(ren)` : ''} · {room.status.replace('_', ' ').toLowerCase()} · {room.confirmationCode})</span></span>
+					<span>{room.roomTypeName} · {room.ratePlanName} <span class="text-xs text-slate-500">({room.adults} adult(s){room.children ? `, ${room.children} child(ren)` : ''} · {roomStatusText(room.status)} · {room.confirmationCode})</span></span>
 					<span>{formatMoney(room.totalCents, booking.currency)}</span>
 				</li>
 			{/each}
 		</ul>
 		<p class="text-right">Total <b>{formatMoney(booking.totalCents, booking.currency)}</b></p>
 	</section>
+	{#if booking.payment}
+		<div class="mt-4">
+			<TransferInstructions
+				{slug}
+				channel={booking.payment.channel}
+				email={booking.payment.email}
+				qrId={booking.payment.qrId}
+				details={booking.payment.details}
+				depositCents={booking.payment.depositDueCents}
+				currency={booking.currency}
+				bookingCode={booking.payment.bookingCode}
+			/>
+		</div>
+	{/if}
 {/if}

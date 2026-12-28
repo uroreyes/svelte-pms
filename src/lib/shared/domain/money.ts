@@ -55,6 +55,11 @@ export function quoteStay(nights: NightRate[], rules: readonly TaxRule[], guests
 	};
 }
 
+/** Transfer deposit of one room: its first night with taxes. */
+export function depositCentsFor(nights: NightRate[], rules: readonly TaxRule[], guests: number): number {
+	return quoteStay(nights.slice(0, 1), rules, guests).totalCents;
+}
+
 /** Computes the immutable money fields of a POS / incidental folio line. */
 export function priceLine(quantity: number, unitPriceCents: Cents, rules: readonly TaxRule[]) {
 	const t = applyTaxes(rules, quantity * unitPriceCents, { scope: 'POS', units: quantity, guests: 1 });

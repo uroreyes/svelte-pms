@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { query } from '$lib/shared/cqrs/contract';
 import { id } from '$lib/shared/cqrs/schemas';
-import type { BookingPaymentChoice, HousekeepingStatus, ReservationSource, ReservationStatus } from '$lib/shared/domain/enums';
+import type { BookingPaymentChoice, HousekeepingStatus, ReservationSource, ReservationStatus, TransferChannel } from '$lib/shared/domain/enums';
 
 export interface ReservationDetailView {
 	businessDate: string;
@@ -33,6 +33,12 @@ export interface ReservationDetailView {
 			billingCompany: string | null;
 			billingAddress: string | null;
 			billingTaxId: string | null;
+			transferChannel: TransferChannel | null;
+			depositDueCents: number | null;
+			transferReference: string | null;
+			/** Quoted total of the booking's PENDING rooms (awaiting front desk confirmation). */
+			pendingTotalCents: number;
+			pendingRooms: number;
 		} | null;
 		room: { id: string; roomNumber: string; housekeepingStatus: HousekeepingStatus } | null;
 	};

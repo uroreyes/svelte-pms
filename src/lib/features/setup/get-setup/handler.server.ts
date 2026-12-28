@@ -1,12 +1,12 @@
 import { asc, desc, eq } from 'drizzle-orm';
-import { catalogItem, photo, ratePlan, roomType, roomUnit, taxRule } from '$lib/server/db/schema';
+import { catalogItem, paymentQr, photo, ratePlan, roomType, roomUnit, taxRule } from '$lib/server/db/schema';
 import type { QueryHandler } from '$lib/server/cqrs/execute';
 import { loadProperty } from '$lib/server/domain/property';
-import type { ChargeCategory } from '$lib/shared/domain/enums';
+import type { ChargeCategory, TransferChannel } from '$lib/shared/domain/enums';
 import type { GetSetup } from './contract';
 
 export const getSetup: QueryHandler<typeof GetSetup> = async (_input, { db, actor }) => {
-	const [p, types, units, catalog, plans, taxes, photos] = await Promise.all([
+	const [p, types, units, catalog, plans, taxes, photos, qrs] = await Promise.all([
 		loadProperty(db, actor.propertyId),
 		db.select().from(roomType).where(eq(roomType.propertyId, actor.propertyId)).orderBy(asc(roomType.name)),
 		db.select().from(roomUnit).where(eq(roomUnit.propertyId, actor.propertyId)).orderBy(asc(roomUnit.roomNumber)),
@@ -18,9 +18,12 @@ export const getSetup: QueryHandler<typeof GetSetup> = async (_input, { db, acto
 			.select({ id: photo.id, alt: photo.alt, roomTypeId: photo.roomTypeId })
 			.from(photo)
 			.where(eq(photo.propertyId, actor.propertyId))
-			.orderBy(asc(photo.sortOrder), asc(photo.createdAt))
+			.orderBy(asc(photo.sortOrder), asc(photo.createdAt)),
+		// Never select paymentQr.bytes here.
+		db.select({ id: paymentQr.id, channel: paymentQr.channel }).from(paymentQr).where(eq(paymentQr.propertyId, actor.propertyId))
 	]);
 	const gallery = (roomTypeId: string | null) => photos.filter((ph) => ph.roomTypeId === roomTypeId).map(({ id, alt }) => ({ id, alt }));
+	const qrId = (channel: TransferChannel) => qrs.find((q) => q.channel === channel)?.id ?? null;
 	return {
 		property: {
 			id: p.id,
@@ -31,6 +34,8 @@ export const getSetup: QueryHandler<typeof GetSetup> = async (_input, { db, acto
 			timezone: p.timezone,
 			roomPostingMode: p.roomPostingMode,
 			bankTransferDetails: p.bankTransferDetails,
+			paymentEmail: p.paymentEmail,
+			paymentQrs: { GCASH: qrId('GCASH'), BANK: qrId('BANK') },
 			description: p.description,
 			facilities: p.facilities,
 			checkInTime: p.checkInTime,

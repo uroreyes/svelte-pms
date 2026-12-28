@@ -7,6 +7,7 @@
 
 	const cols = $derived(`grid-template-columns: 120px repeat(${view.days}, minmax(52px, 1fr))`);
 	const barColor: Record<TapeBar['status'], string> = {
+		PENDING: 'bg-amber-500 hover:bg-amber-600',
 		CONFIRMED: 'bg-blue-500 hover:bg-blue-600',
 		CHECKED_IN: 'bg-emerald-600 hover:bg-emerald-700',
 		CHECKED_OUT: 'bg-slate-400 hover:bg-slate-500',
@@ -90,6 +91,7 @@
 </div>
 
 <div class="mt-3 flex flex-wrap gap-4 text-xs text-slate-600">
+	<span class="flex items-center gap-1"><span class="size-3 rounded bg-amber-500"></span>Awaiting payment</span>
 	<span class="flex items-center gap-1"><span class="size-3 rounded bg-blue-500"></span>Confirmed</span>
 	<span class="flex items-center gap-1"><span class="size-3 rounded bg-emerald-600"></span>Checked in</span>
 	<span class="flex items-center gap-1"><span class="size-3 rounded bg-slate-400"></span>Checked out</span>

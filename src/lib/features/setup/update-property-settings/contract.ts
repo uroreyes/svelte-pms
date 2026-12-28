@@ -15,6 +15,8 @@ export const UpdatePropertySettings = command<{ propertyId: string }>()({
 		roomPostingMode: z.enum(ROOM_POSTING_MODES),
 		/** Omitted = keep, '' = clear (hides bank transfer on the booking page). */
 		bankTransferDetails: z.string().trim().max(500).optional(),
+		/** Inbox for guests' transfer proofs. Omitted = keep, '' = clear (hides GCash / bank transfer). */
+		paymentEmail: z.union([z.literal(''), z.email().max(254)]).optional(),
 		/** Hotel page content. Omitted = keep, '' / [] = clear. */
 		description: z.string().trim().max(2000).optional(),
 		facilities: z.array(shortText(60)).max(40).optional(),

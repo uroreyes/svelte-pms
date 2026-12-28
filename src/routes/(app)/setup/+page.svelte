@@ -4,6 +4,7 @@
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import { UpdatePropertySettings } from '$lib/features/setup/update-property-settings/contract';
 	import PhotoManager from '$lib/features/setup/upload-photo/PhotoManager.svelte';
+	import PaymentQrManager from '$lib/features/setup/upload-payment-qr/PaymentQrManager.svelte';
 
 	let { data } = $props();
 	const save = createAction(UpdatePropertySettings, { invalidates: ['app:setup'] });
@@ -22,6 +23,7 @@
 			timezone: prop.timezone,
 			roomPostingMode: prop.roomPostingMode as RoomPostingMode,
 			bankTransferDetails: prop.bankTransferDetails,
+			paymentEmail: prop.paymentEmail.trim(),
 			description: prop.description,
 			facilities: facilities.split('\n').map((f) => f.trim()).filter(Boolean),
 			checkInTime: prop.checkInTime,
@@ -53,9 +55,14 @@
 			<p id="p-hm-hint" class="mt-1 text-xs text-slate-500">How long the online booking page reserves a guest's rooms.</p>
 		</div>
 		<div class="sm:col-span-2">
+			<label class="label" for="p-pe">Payment email</label>
+			<input id="p-pe" type="email" class="input" maxlength="254" aria-describedby="p-pe-hint" bind:value={prop.paymentEmail} />
+			<p id="p-pe-hint" class="mt-1 text-xs text-slate-500">Guests email their transfer proof here. Required to offer GCash / bank transfer.</p>
+		</div>
+		<div class="sm:col-span-2">
 			<label class="label" for="p-bt">Bank deposit details</label>
 			<textarea id="p-bt" class="input" rows="4" maxlength="500" aria-describedby="p-bt-hint" bind:value={prop.bankTransferDetails}></textarea>
-			<p id="p-bt-hint" class="mt-1 text-xs text-slate-500">Shown to anyone using the public booking page. Guests deposit the first night and pay the rest at the hotel. Leave empty to hide bank deposit.</p>
+			<p id="p-bt-hint" class="mt-1 text-xs text-slate-500">Shown to anyone using the public booking page. Guests transfer the first night and pay the rest at the hotel. Transfer bookings stay pending until front desk confirms the payment. Leave empty to hide bank transfer details.</p>
 		</div>
 		<h3 class="mt-2 font-semibold sm:col-span-2">Hotel page content</h3>
 		<p class="-mt-2 text-xs text-slate-500 sm:col-span-2">Shown on the public booking page. Empty fields are hidden.</p>
@@ -78,6 +85,11 @@
 			{#if saved && !save.error}<span class="text-xs text-emerald-700">Saved</span>{/if}
 		</div>
 	</form>
+</section>
+
+<section class="card mt-4 max-w-3xl p-4">
+	<h2 class="mb-3 font-semibold">Payment QR codes</h2>
+	<PaymentQrManager slug={data.setup.property.slug} qrs={data.setup.property.paymentQrs} />
 </section>
 
 <section class="card mt-4 max-w-3xl p-4">

@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { ask, send } from '$lib/shared/cqrs/client';
 	import type { ApiError } from '$lib/shared/cqrs/contract';
-	import { BOOKING_PAYMENT_LABEL } from '$lib/shared/domain/enums';
+	import { BOOKING_PAYMENT_LABEL, TRANSFER_CHANNEL_LABEL } from '$lib/shared/domain/enums';
 	import { formatMoney } from '$lib/shared/domain/money';
 	import { appPath } from '$lib/shared/paths';
 	import { photoPath } from '$lib/shared/domain/photo';
@@ -13,6 +13,7 @@
 	import { createBookingSession, RENEWED_MESSAGE } from '$lib/features/booking-engine/session.svelte';
 	import HoldTimer from '$lib/features/booking-engine/ui/HoldTimer.svelte';
 	import StaySummary from '$lib/features/booking-engine/ui/StaySummary.svelte';
+	import TransferInstructions from '$lib/features/booking-engine/ui/TransferInstructions.svelte';
 	import { cartDeposit, cartTotal, isSoldOut, loadDraft, resolveCart, saveDone, saveDraft, stepPath } from '$lib/features/booking-engine/wizard';
 
 	let { data } = $props();
@@ -31,6 +32,12 @@
 	const session = createBookingSession(data.slug);
 	/** Browser check only: not stored and not sent. */
 	let agreed = $state(false);
+
+	const transfer = $derived(view?.property.transfer ?? null);
+	/** The chosen channel's instructions; null when paying at the hotel. */
+	const transferOption = $derived(
+		draft.paymentChoice === 'BANK_TRANSFER' ? (transfer?.options.find((o) => o.channel === draft.transferChannel) ?? null) : null
+	);
 
 	/** First room's photo, for the summary. */
 	const image = $derived.by(() => {
@@ -100,7 +107,9 @@
 			await backToHotel(soldOut);
 			return;
 		}
-		if (!r.data.property.bankTransferDetails) draft.paymentChoice = 'PAY_AT_HOTEL';
+		const options = r.data.property.transfer?.options ?? [];
+		if (!options.some((o) => o.channel === draft.transferChannel)) draft.transferChannel = options[0]?.channel ?? null;
+		if (!r.data.property.transfer) draft.paymentChoice = 'PAY_AT_HOTEL';
 		kept = cart.kept;
 		view = r.data;
 	}
@@ -122,6 +131,7 @@
 		error = null;
 		const { guest, billing, notes, paymentChoice } = draft;
 		const { checkIn, checkOut, nights, party, property } = view;
+		const paidBy = property.transfer && transferOption ? { ...transferOption, email: property.transfer.email } : null;
 		const r = await send(CreateBooking, {
 			property: data.slug,
 			holdId: draft.holdId || undefined,
@@ -135,6 +145,7 @@
 			billingAddress: billing.address || undefined,
 			billingTaxId: billing.taxId.trim() || undefined,
 			paymentChoice,
+			transferChannel: paymentChoice === 'BANK_TRANSFER' ? (draft.transferChannel ?? undefined) : undefined,
 			expectedTotalCents: cartTotal(kept)
 		});
 		if (r.ok) {
@@ -148,7 +159,7 @@
 				rooms: kept.map((o) => ({ name: o.name, planName: o.plan.name })),
 				guestName: `${guest.firstName} ${guest.lastName}`,
 				paymentChoice,
-				bankTransferDetails: paymentChoice === 'BANK_TRANSFER' ? property.bankTransferDetails : null,
+				transfer: paidBy,
 				depositCents: paymentChoice === 'BANK_TRANSFER' ? cartDeposit(kept) : null
 			});
 			await goto(appPath(stepPath(data.slug, 'done')), { replaceState: true });
@@ -160,8 +171,8 @@
 			else if (details?.expired) session.expire();
 			else if (isSoldOut(r.error)) await backToHotel(r.error.message);
 			else {
-				error = r.error.code === 'NETWORK' ? { ...r.error, message: 'We could not confirm whether your booking went through. Press Confirm booking again — you will not be booked twice.' } : r.error;
-				// Stale total or bank transfer withdrawn: reload so the guest sees it before confirming again.
+				error = r.error.code === 'NETWORK' ? { ...r.error, message: `We could not confirm whether your booking went through. Press ${paymentChoice === 'BANK_TRANSFER' ? 'Place booking' : 'Confirm booking'} again — you will not be booked twice.` } : r.error;
+				// Stale total or transfer option withdrawn: reload so the guest sees it before confirming again.
 				if (r.error.code === 'CONFLICT' || r.error.code === 'VALIDATION') await search();
 			}
 		}
@@ -234,17 +245,32 @@
 									<input type="radio" class="mt-0.5 h-5 w-5 accent-brand-600" name="payment" value="PAY_AT_HOTEL" bind:group={draft.paymentChoice} />
 									<span><span class="block text-base font-semibold">{BOOKING_PAYMENT_LABEL.PAY_AT_HOTEL}</span><span class="text-slate-600">Nothing to pay now.</span></span>
 								</label>
-								{#if view.property.bankTransferDetails}
+								{#if transfer}
 									<label class="flex cursor-pointer items-start gap-3 rounded border border-slate-300 p-4 has-checked:border-brand-600 has-checked:bg-brand-50">
 										<input type="radio" class="mt-0.5 h-5 w-5 accent-brand-600" name="payment" value="BANK_TRANSFER" bind:group={draft.paymentChoice} />
-										<span><span class="block text-base font-semibold">{BOOKING_PAYMENT_LABEL.BANK_TRANSFER}</span><span class="text-slate-600">Deposit of {formatMoney(cartDeposit(kept), view.property.currency)} now, the rest at the hotel.</span></span>
+										<span><span class="block text-base font-semibold">{BOOKING_PAYMENT_LABEL.BANK_TRANSFER}</span><span class="text-slate-600">Deposit of {formatMoney(cartDeposit(kept), view.property.currency)} by transfer, the rest at the hotel. Confirmed once front desk checks your payment.</span></span>
 									</label>
-									{#if draft.paymentChoice === 'BANK_TRANSFER'}
-										<div class="space-y-2 rounded bg-slate-50 p-4">
-											<p class="font-semibold">Deposit now: {formatMoney(cartDeposit(kept), view.property.currency)} (first night{kept.length > 1 ? ' of each room' : ''}, incl. taxes)</p>
+									{#if transferOption}
+										<div class="space-y-3 rounded bg-slate-50 p-4">
+											<div class="flex flex-wrap gap-x-6" role="radiogroup" aria-label="Transfer method">
+												{#each transfer.options as option (option.channel)}
+													<label class="flex min-h-11 cursor-pointer items-center gap-2">
+														<input type="radio" class="h-5 w-5 accent-brand-600" name="channel" value={option.channel} bind:group={draft.transferChannel} />
+														{TRANSFER_CHANNEL_LABEL[option.channel]}
+													</label>
+												{/each}
+											</div>
+											<TransferInstructions
+												slug={data.slug}
+												channel={transferOption.channel}
+												email={transfer.email}
+												qrId={transferOption.qrId}
+												details={transferOption.details}
+												depositCents={cartDeposit(kept)}
+												currency={view.property.currency}
+												bookingCode={null}
+											/>
 											<p>Balance at the hotel: {formatMoney(cartTotal(kept) - cartDeposit(kept), view.property.currency)}</p>
-											<p class="break-words whitespace-pre-line">{view.property.bankTransferDetails}</p>
-											<p class="text-slate-600">Use your booking code as the payment reference. It is shown after you confirm.</p>
 										</div>
 									{/if}
 								{/if}
@@ -260,7 +286,7 @@
 								<label class="flex min-h-11 items-center gap-3"><input type="checkbox" class="h-5 w-5 accent-brand-600" bind:checked={agreed} required /> I agree to the booking terms</label>
 							{/if}
 							<ErrorNote {error} />
-							<button class="btn-primary min-h-12 w-full text-base">{pending ? 'Please wait…' : `Confirm booking · ${formatMoney(cartTotal(kept), view.property.currency)}`}</button>
+							<button class="btn-primary min-h-12 w-full text-base">{pending ? 'Please wait…' : `${transferOption ? 'Place booking' : 'Confirm booking'} · ${formatMoney(cartTotal(kept), view.property.currency)}`}</button>
 						</section>
 					</fieldset>
 				</form>

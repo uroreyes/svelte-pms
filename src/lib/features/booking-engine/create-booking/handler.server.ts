@@ -1,13 +1,30 @@
 import { createHash } from 'node:crypto';
-import { eq } from 'drizzle-orm';
-import { booking, bookingHold, bookingHoldRoom, guest } from '$lib/server/db/schema';
+import { and, countDistinct, eq } from 'drizzle-orm';
+import { booking, bookingHold, bookingHoldRoom, guest, guestAccount, reservation } from '$lib/server/db/schema';
 import type { Tx } from '$lib/server/db/client';
 import type { PublicCommandHandler } from '$lib/server/cqrs/execute';
 import { conflict, invalid, unauthenticated } from '$lib/server/cqrs/errors';
 import { businessDate, loadPropertyBySlug } from '$lib/server/domain/property';
 import { createReservation, uniqueConfirmationCode } from '$lib/server/domain/reservations';
 import { lockHold } from '../holds.server';
+import { loadTransferInstructions } from '../transfer.server';
 import type { CreateBooking, CreatedBooking } from './contract';
+
+/** Unpaid transfer bookings hold inventory until staff act, so one account may only have this many. */
+const MAX_PENDING_TRANSFER_BOOKINGS = 2;
+
+async function assertUnderPendingCap(tx: Tx, propertyId: string, accountId: string): Promise<void> {
+	// Serializes the account's submits, so parallel ones cannot all pass the count.
+	await tx.select({ id: guestAccount.id }).from(guestAccount).where(eq(guestAccount.id, accountId)).for('no key update');
+	const [row] = await tx
+		.select({ total: countDistinct(booking.id) })
+		.from(booking)
+		.innerJoin(reservation, eq(reservation.bookingId, booking.id))
+		.where(and(eq(booking.guestAccountId, accountId), eq(booking.propertyId, propertyId), eq(reservation.status, 'PENDING')));
+	if (row!.total >= MAX_PENDING_TRANSFER_BOOKINGS) {
+		throw conflict('You already have bookings awaiting payment. Pay for them or contact the front desk before booking again');
+	}
+}
 
 async function bookingCode(tx: Tx): Promise<string> {
 	for (let i = 0; i < 5; i++) {
@@ -20,6 +37,7 @@ async function bookingCode(tx: Tx): Promise<string> {
 
 /**
  * Instant direct booking for 1–5 rooms, for a guest signed in at this property. All rooms succeed or none do (one transaction).
+ * BANK_TRANSFER rooms are PENDING (inventory consumed, nothing posted) until front desk confirms the payment.
  * Rooms are processed in room-type order so concurrent multi-room bookings lock inventory consistently.
  * With a holdId the booking is idempotent: the hold row lock serializes submits and an identical retry gets the first ack.
  */
@@ -37,7 +55,14 @@ export const createBooking: PublicCommandHandler<typeof CreateBooking> = async (
 	}
 	if (input.holdId && !hold?.active) throw conflict('Your session has expired — refresh to continue', { expired: true });
 	if (input.checkIn < businessDate(p, now)) throw invalid('Check-in cannot be in the past');
-	if (input.paymentChoice === 'BANK_TRANSFER' && !p.bankTransferDetails.trim()) throw invalid('Bank transfer is not available for this property');
+	const byTransfer = input.paymentChoice === 'BANK_TRANSFER';
+	const transferChannel = byTransfer ? (input.transferChannel ?? null) : null;
+	if (byTransfer) {
+		const transfer = await loadTransferInstructions(db, p);
+		if (!transfer) throw invalid('Bank transfer is not available for this property');
+		if (!transfer.options.some((o) => o.channel === transferChannel)) throw invalid('Choose GCash or bank transfer');
+		await assertUnderPendingCap(db, p.id, account.accountId);
+	}
 
 	const [guestRow] = await db
 		.insert(guest)
@@ -52,6 +77,7 @@ export const createBooking: PublicCommandHandler<typeof CreateBooking> = async (
 			guestAccountId: account.accountId,
 			source: 'DIRECT',
 			paymentChoice: input.paymentChoice,
+			transferChannel,
 			billingName: input.billingName ?? null,
 			billingCompany: input.billingCompany ?? null,
 			billingAddress: input.billingAddress ?? null,
@@ -61,6 +87,7 @@ export const createBooking: PublicCommandHandler<typeof CreateBooking> = async (
 
 	const ordered = rooms.map((r, i) => ({ ...r, i })).sort((a, b2) => a.roomTypeId.localeCompare(b2.roomTypeId) || a.i - b2.i);
 	const created: { i: number; confirmationCode: string; totalCents: number }[] = [];
+	let depositDueCents = 0;
 	for (const r of ordered) {
 		const res = await createReservation(db, {
 			propertyId: p.id,
@@ -76,14 +103,17 @@ export const createBooking: PublicCommandHandler<typeof CreateBooking> = async (
 			holdId: hold?.id,
 			source: 'DIRECT',
 			notes: input.notes,
-			overbookPolicy: 'reject'
+			overbookPolicy: 'reject',
+			status: byTransfer ? 'PENDING' : 'CONFIRMED'
 		});
+		depositDueCents += res.depositCents;
 		created.push({ i: r.i, confirmationCode: res.confirmationCode, totalCents: res.totalCents });
 	}
 	const totalCents = created.reduce((s, c) => s + c.totalCents, 0);
 	if (totalCents !== input.expectedTotalCents) {
 		throw conflict('The price for this stay has changed — please review the new total', { totalCents });
 	}
+	if (byTransfer) await db.update(booking).set({ depositDueCents }).where(eq(booking.id, b!.id));
 	const result: CreatedBooking = {
 		confirmationCode: b!.confirmationCode,
 		totalCents,

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { query } from '$lib/shared/cqrs/contract';
-import type { ChargeCategory, HousekeepingStatus, RateAdjustment, RoomPostingMode, TaxKind, TaxScope } from '$lib/shared/domain/enums';
+import type { ChargeCategory, HousekeepingStatus, RateAdjustment, RoomPostingMode, TaxKind, TaxScope, TransferChannel } from '$lib/shared/domain/enums';
 import type { PhotoRef } from '$lib/shared/domain/photo';
 
 export interface SetupView {
@@ -13,6 +13,9 @@ export interface SetupView {
 		timezone: string;
 		roomPostingMode: RoomPostingMode;
 		bankTransferDetails: string;
+		paymentEmail: string;
+		/** QR id per transfer channel; null = none uploaded. */
+		paymentQrs: Record<TransferChannel, string | null>;
 		description: string;
 		facilities: string[];
 		checkInTime: string;

@@ -26,7 +26,9 @@ export const RESERVATION_STATUSES = [
 	'CHECKED_IN',
 	'CHECKED_OUT',
 	'CANCELLED',
-	'NO_SHOW'
+	'NO_SHOW',
+	// Appended last: Postgres enum order. Online transfer bookings awaiting front-desk confirmation.
+	'PENDING'
 ] as const;
 export type ReservationStatus = (typeof RESERVATION_STATUSES)[number];
 
@@ -99,5 +101,14 @@ export type BookingPaymentChoice = (typeof BOOKING_PAYMENT_CHOICES)[number];
 
 export const BOOKING_PAYMENT_LABEL: Record<BookingPaymentChoice, string> = {
 	PAY_AT_HOTEL: 'Pay at hotel',
-	BANK_TRANSFER: 'Bank deposit'
+	BANK_TRANSFER: 'GCash / bank transfer'
+};
+
+/** Which QR / account an online guest transferred to. */
+export const TRANSFER_CHANNELS = ['GCASH', 'BANK'] as const;
+export type TransferChannel = (typeof TRANSFER_CHANNELS)[number];
+
+export const TRANSFER_CHANNEL_LABEL: Record<TransferChannel, string> = {
+	GCASH: 'GCash',
+	BANK: 'Bank transfer'
 };

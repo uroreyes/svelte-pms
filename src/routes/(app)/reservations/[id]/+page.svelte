@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { appPath } from '$lib/shared/paths';
 	import { formatDate } from '$lib/shared/domain/dates';
-	import { BOOKING_PAYMENT_LABEL, SOURCE_LABEL } from '$lib/shared/domain/enums';
+	import { BOOKING_PAYMENT_LABEL, SOURCE_LABEL, TRANSFER_CHANNEL_LABEL } from '$lib/shared/domain/enums';
 	import { formatMoney } from '$lib/shared/domain/money';
 	import { can } from '$lib/shared/domain/permissions';
 	import { createAction } from '$lib/shared/ui/action.svelte';
@@ -21,6 +21,7 @@
 	import MoveRoomForm from '$lib/features/reservations/move-room/MoveRoomForm.svelte';
 	import BillingDetailsForm from '$lib/features/folio/update-folio-billing/BillingDetailsForm.svelte';
 	import { MarkNoShow } from '$lib/features/reservations/mark-no-show/contract';
+	import ConfirmTransferForm from '$lib/features/reservations/confirm-transfer/ConfirmTransferForm.svelte';
 	import AuditTrail from '$lib/features/audit/AuditTrail.svelte';
 
 	let { data } = $props();
@@ -85,12 +86,17 @@
 			{@const web = r.webBooking}
 			<section class="card grid gap-4 p-4 sm:grid-cols-4">
 				<h2 class="font-semibold sm:col-span-4">Online booking</h2>
-				<div class="sm:col-span-2"><div class="label">Booking code (transfer reference)</div><div class="text-sm">{web.code}</div></div>
+				<div class="sm:col-span-2"><div class="label">Booking code</div><div class="text-sm">{web.code}</div></div>
 				<div class="sm:col-span-2">
 					<div class="label">Payment choice</div>
 					<div class="text-sm">{BOOKING_PAYMENT_LABEL[web.paymentChoice]}</div>
-					{#if web.paymentChoice === 'BANK_TRANSFER'}<div class="text-xs text-slate-500">Deposit is the first night. Post it to the folio after check-in; collect the balance at the hotel.</div>{/if}
+					{#if web.paymentChoice === 'BANK_TRANSFER' && !web.transferChannel}<div class="text-xs text-slate-500">Deposit is the first night. Post it to the folio after check-in; collect the balance at the hotel.</div>{/if}
 				</div>
+				{#if web.transferChannel}
+					<div class="sm:col-span-2"><div class="label">Transfer channel</div><div class="text-sm">{TRANSFER_CHANNEL_LABEL[web.transferChannel]}</div></div>
+					<div><div class="label">Deposit due</div><div class="text-sm">{web.depositDueCents === null ? '—' : money(web.depositDueCents)}</div></div>
+					<div><div class="label">Transaction code</div><div class="text-sm break-all">{web.transferReference ?? '—'}</div></div>
+				{/if}
 				{#if web.billingName}<div class="sm:col-span-2"><div class="label">Billing name</div><div class="text-sm break-words">{web.billingName}</div></div>{/if}
 				{#if web.billingCompany}<div class="sm:col-span-2"><div class="label">Company</div><div class="text-sm break-words">{web.billingCompany}</div></div>{/if}
 				{#if web.billingAddress}<div class="sm:col-span-2"><div class="label">Billing address</div><div class="text-sm break-words whitespace-pre-line">{web.billingAddress}</div></div>{/if}
@@ -113,6 +119,21 @@
 	</div>
 
 	<aside class="space-y-4">
+		{#if r.status === 'PENDING' && r.webBooking && canReservations}
+			{#key r.id}
+				<ConfirmTransferForm
+					reservationId={r.id}
+					channel={r.webBooking.transferChannel}
+					depositDueCents={r.webBooking.depositDueCents ?? 0}
+					totalCents={r.webBooking.pendingTotalCents}
+					rooms={r.webBooking.pendingRooms}
+					currency={data.detail.currency}
+					canConfirm={canFolio && canReservations}
+					canReject={canReservations}
+				/>
+			{/key}
+		{/if}
+
 		{#if r.status === 'CONFIRMED' && canReservations}
 			<section class="card p-4">
 				<h2 class="mb-2 font-semibold">Room allocation</h2>

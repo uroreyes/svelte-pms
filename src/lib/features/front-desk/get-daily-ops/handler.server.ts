@@ -1,8 +1,8 @@
 import { and, asc, eq, gt, inArray, lt, lte, or, sql } from 'drizzle-orm';
-import { folio, guest, reservation, roomType, roomUnit } from '$lib/server/db/schema';
+import { booking, folio, guest, reservation, roomType, roomUnit } from '$lib/server/db/schema';
 import type { QueryHandler } from '$lib/server/cqrs/execute';
 import { businessDate, loadProperty } from '$lib/server/domain/property';
-import type { GetDailyOps, OpsRow } from './contract';
+import type { AwaitingPaymentRow, GetDailyOps, OpsRow } from './contract';
 
 export const getDailyOps: QueryHandler<typeof GetDailyOps> = async (input, { db, actor, now }) => {
 	const p = await loadProperty(db, actor.propertyId);
@@ -53,14 +53,43 @@ export const getDailyOps: QueryHandler<typeof GetDailyOps> = async (input, { db,
 		balanceCents: x.balance ?? 0
 	});
 
+	const pendingRows = await db
+		.select({ r: reservation, b: booking, first: guest.firstName, last: guest.lastName })
+		.from(reservation)
+		.innerJoin(booking, eq(booking.id, reservation.bookingId))
+		.innerJoin(guest, eq(guest.id, reservation.guestId))
+		.where(and(eq(reservation.propertyId, p.id), eq(booking.propertyId, p.id), eq(reservation.status, 'PENDING')))
+		.orderBy(asc(booking.createdAt), asc(reservation.createdAt));
+
+	const byBooking = new Map<string, (typeof pendingRows)[number][]>();
+	for (const x of pendingRows) byBooking.set(x.b.id, [...(byBooking.get(x.b.id) ?? []), x]);
+	const awaitingPayment = [...byBooking.values()].flatMap((list): AwaitingPaymentRow[] => {
+		const [head] = list;
+		if (!head) return [];
+		return [
+			{
+				reservationId: head.r.id,
+				bookingCode: head.b.confirmationCode,
+				guestName: `${head.last}, ${head.first}`,
+				checkIn: list.reduce((min, x) => (x.r.checkIn < min ? x.r.checkIn : min), head.r.checkIn),
+				bookedAt: head.b.createdAt.toISOString(),
+				channel: head.b.transferChannel,
+				depositDueCents: head.b.depositDueCents ?? 0,
+				rooms: list.length
+			}
+		];
+	});
+
 	return {
 		date,
 		businessDate: today,
+		timezone: p.timezone,
 		currency: p.currency,
 		arrivals: rows.filter((x) => x.r.checkIn === date && x.r.status !== 'CHECKED_OUT').map(toRow),
 		departures: rows.filter((x) => x.r.checkOut === date && x.r.status !== 'CONFIRMED').map(toRow),
 		inHouse: rows.filter((x) => x.r.status === 'CHECKED_IN').map(toRow),
 		overstays: rows.filter((x) => x.r.status === 'CHECKED_IN' && x.r.checkOut < date).map(toRow),
-		pendingNoShows: rows.filter((x) => x.r.status === 'CONFIRMED' && x.r.checkIn < date).map(toRow)
+		pendingNoShows: rows.filter((x) => x.r.status === 'CONFIRMED' && x.r.checkIn < date).map(toRow),
+		awaitingPayment
 	};
 };

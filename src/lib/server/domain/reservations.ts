@@ -3,12 +3,12 @@
  * Runs inside the caller's transaction.
  */
 import { randomInt } from 'node:crypto';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { evaluateStay, remainingOf } from '$lib/shared/domain/availability';
 import { evaluatePlan, priceNights } from '$lib/shared/domain/pricing';
 import { addDays, diffDays, nightsOf, type IsoDate } from '$lib/shared/domain/dates';
 import type { ReservationSource } from '$lib/shared/domain/enums';
-import { quoteStay } from '$lib/shared/domain/money';
+import { depositCentsFor, quoteStay } from '$lib/shared/domain/money';
 import type { Executor, Tx } from '../db/client';
 import { guest, reservation, reservationNight, roomInventoryDaily, roomType, roomUnit } from '../db/schema';
 import { conflict, invalid, notFound } from '../cqrs/errors';
@@ -50,12 +50,16 @@ export interface NewReservation {
 	bookingId?: string | undefined;
 	/** The caller's own room hold; its rooms are not counted against this reservation. */
 	holdId?: string | undefined;
+	/** PENDING = awaiting a manual transfer; it consumes inventory like CONFIRMED. */
+	status?: 'CONFIRMED' | 'PENDING' | undefined;
 }
 
 export interface CreatedReservation {
 	reservationId: string;
 	confirmationCode: string;
 	totalCents: number;
+	/** First night with taxes. */
+	depositCents: number;
 	overbooked: boolean;
 	guestId: string;
 }
@@ -120,7 +124,10 @@ export async function createReservation(tx: Tx, input: NewReservation): Promise<
 	const overbooked = !verdict.bookable;
 
 	const party = { adults: input.adults, children: input.children };
-	const quote = quoteStay(priceNights(days, plan, planDays, party), await loadTaxRules(tx, prop), input.adults + input.children);
+	const priced = priceNights(days, plan, planDays, party);
+	const taxRules = await loadTaxRules(tx, prop);
+	const quote = quoteStay(priced, taxRules, input.adults + input.children);
+	const depositCents = depositCentsFor(priced, taxRules, input.adults + input.children);
 	if (input.expectedTotalCents !== undefined && input.expectedTotalCents !== quote.totalCents) {
 		throw conflict('The price for this stay has changed — please review the new total', { totalCents: quote.totalCents });
 	}
@@ -152,6 +159,7 @@ export async function createReservation(tx: Tx, input: NewReservation): Promise<
 			bookingId: input.bookingId ?? null,
 			confirmationCode,
 			source: input.source,
+			status: input.status ?? 'CONFIRMED',
 			externalRef: input.externalRef ?? null,
 			checkIn: input.checkIn,
 			checkOut: input.checkOut,
@@ -166,7 +174,7 @@ export async function createReservation(tx: Tx, input: NewReservation): Promise<
 	await tx.insert(reservationNight).values(quote.nights.map((n) => ({ reservationId: res!.id, date: n.date, rateCents: n.rateCents })));
 	await enqueueAri(tx, prop.id, type.id, input.checkIn, input.checkOut);
 
-	return { reservationId: res!.id, confirmationCode, totalCents: quote.totalCents, overbooked, guestId: g!.id };
+	return { reservationId: res!.id, confirmationCode, totalCents: quote.totalCents, depositCents, overbooked, guestId: g!.id };
 }
 
 export type ReservationRow = typeof reservation.$inferSelect;
@@ -182,9 +190,38 @@ export async function lockReservation(tx: Tx, propertyId: string, reservationId:
 	return row;
 }
 
-/** CONFIRMED → CANCELLED; releases inventory and pushes ARI. */
-export async function cancelReservation(tx: Tx, res: ReservationRow, now: Date): Promise<void> {
-	if (res.status !== 'CONFIRMED') throw conflict(`Only confirmed reservations can be cancelled (current: ${res.status})`);
+/**
+ * Lock every PENDING room of the booking a reservation belongs to, ordered by id.
+ * A concurrent confirm / reject waits here, then finds no PENDING room left.
+ */
+export async function lockPendingRooms(tx: Tx, propertyId: string, reservationId: string): Promise<{ bookingId: string; rooms: ReservationRow[] }> {
+	const [target] = await tx
+		.select({ bookingId: reservation.bookingId })
+		.from(reservation)
+		.where(and(eq(reservation.id, reservationId), eq(reservation.propertyId, propertyId)));
+	if (!target) throw notFound('Reservation');
+	const { bookingId } = target;
+	if (!bookingId) throw conflict('This booking is not awaiting payment');
+	const rooms = await tx
+		.select()
+		.from(reservation)
+		.where(and(eq(reservation.bookingId, bookingId), eq(reservation.propertyId, propertyId), eq(reservation.status, 'PENDING')))
+		.orderBy(asc(reservation.id))
+		.for('update');
+	if (rooms.length === 0) throw conflict('This booking is not awaiting payment');
+	return { bookingId, rooms };
+}
+
+/** PENDING → CONFIRMED. Inventory is already consumed. Caller must hold the reservation lock. */
+export async function confirmReservation(tx: Tx, res: ReservationRow): Promise<void> {
+	if (res.status !== 'PENDING') throw conflict(`Only pending reservations can be confirmed (current: ${res.status})`);
+	await tx.update(reservation).set({ status: 'CONFIRMED' }).where(eq(reservation.id, res.id));
+}
+
+/** CONFIRMED (or PENDING with `allowPending`) → CANCELLED; releases inventory and pushes ARI. */
+export async function cancelReservation(tx: Tx, res: ReservationRow, now: Date, opts: { allowPending?: boolean } = {}): Promise<void> {
+	const cancellable = res.status === 'CONFIRMED' || (opts.allowPending === true && res.status === 'PENDING');
+	if (!cancellable) throw conflict(`Only confirmed reservations can be cancelled (current: ${res.status})`);
 	await releaseInventory(tx, res.roomTypeId, nightsOf(res.checkIn, res.checkOut));
 	await tx.update(reservation).set({ status: 'CANCELLED', cancelledAt: now, roomUnitId: null }).where(eq(reservation.id, res.id));
 	await enqueueAri(tx, res.propertyId, res.roomTypeId, res.checkIn, res.checkOut);

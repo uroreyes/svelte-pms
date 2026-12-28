@@ -3,6 +3,7 @@ import { query } from '$lib/shared/cqrs/contract';
 import { id, isoDate, qsInt } from '$lib/shared/cqrs/schemas';
 import type { UnavailableReason } from '$lib/shared/domain/availability';
 import type { StayQuote } from '$lib/shared/domain/money';
+import type { TransferInstructions } from '$lib/shared/domain/transfer';
 
 export interface AvailabilityOffer {
 	/** Stable key for the (room type, plan) pair. */
@@ -22,7 +23,7 @@ export interface AvailabilityOffer {
 	maxRooms: number;
 	/** Price for ONE room with the searched party. */
 	quote: StayQuote;
-	/** Bank deposit for ONE room: the first night with its taxes. The rest is paid at the hotel. */
+	/** Transfer deposit for ONE room: the first night with its taxes. The rest is paid at the hotel. */
 	depositCents: number;
 }
 
@@ -31,8 +32,8 @@ export interface AvailabilityView {
 		name: string;
 		currency: string;
 		taxNotes: string[];
-		/** Null when the property has not set up bank transfer. */
-		bankTransferDetails: string | null;
+		/** GCash / bank transfer options. Null when the property does not offer transfer. */
+		transfer: TransferInstructions | null;
 	};
 	checkIn: string;
 	checkOut: string;

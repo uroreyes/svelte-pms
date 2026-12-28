@@ -2,8 +2,28 @@ import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { booking, guest, ratePlan, reservation, reservationNight, roomType } from '$lib/server/db/schema';
 import type { PublicQueryHandler } from '$lib/server/cqrs/execute';
 import { notFound } from '$lib/server/cqrs/errors';
-import { loadPropertyBySlug } from '$lib/server/domain/property';
-import type { GetConfirmation } from './contract';
+import { loadPropertyBySlug, type PropertyRow } from '$lib/server/domain/property';
+import type { Executor } from '$lib/server/db/client';
+import { loadTransferInstructions } from '../transfer.server';
+import type { BookingConfirmationView, GetConfirmation } from './contract';
+
+/** How to pay a transfer booking. Call only after the guest matched code and last name. */
+async function loadPayment(db: Executor, p: PropertyRow, bookingId: string): Promise<BookingConfirmationView['payment']> {
+	const [b] = await db
+		.select({ code: booking.confirmationCode, channel: booking.transferChannel, depositDueCents: booking.depositDueCents })
+		.from(booking)
+		.where(and(eq(booking.propertyId, p.id), eq(booking.id, bookingId)));
+	if (!b?.channel) return null;
+	const option = (await loadTransferInstructions(db, p))?.options.find((o) => o.channel === b.channel);
+	return {
+		bookingCode: b.code,
+		channel: b.channel,
+		email: p.paymentEmail,
+		qrId: option?.qrId ?? null,
+		details: option?.details ?? null,
+		depositDueCents: b.depositDueCents ?? 0
+	};
+}
 
 export const getConfirmation: PublicQueryHandler<typeof GetConfirmation> = async ({ property, code, lastName }, { db }) => {
 	const p = await loadPropertyBySlug(db, property);
@@ -29,7 +49,10 @@ export const getConfirmation: PublicQueryHandler<typeof GetConfirmation> = async
 		.where(inArray(reservationNight.reservationId, rows.map((x) => x.r.id)))
 		.orderBy(asc(reservationNight.date));
 	const first = rows[0]!;
+	const awaiting = rows.some((x) => x.r.status === 'PENDING');
+	const payment = awaiting && first.r.bookingId ? await loadPayment(db, p, first.r.bookingId) : null;
 	return {
+		payment,
 		propertyName: p.name,
 		currency: p.currency,
 		confirmationCode: code,

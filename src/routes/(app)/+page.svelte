@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { appPath } from '$lib/shared/paths';
 	import { formatMoney } from '$lib/shared/domain/money';
-	import { SOURCE_LABEL } from '$lib/shared/domain/enums';
+	import { SOURCE_LABEL, TRANSFER_CHANNEL_LABEL } from '$lib/shared/domain/enums';
 	import { createAction } from '$lib/shared/ui/action.svelte';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import PageHeader from '$lib/shared/ui/PageHeader.svelte';
@@ -12,7 +12,7 @@
 	import { ModifyReservation } from '$lib/features/reservations/modify-reservation/contract';
 	import { MarkNoShow } from '$lib/features/reservations/mark-no-show/contract';
 	import { can } from '$lib/shared/domain/permissions';
-	import { addDays, formatDate } from '$lib/shared/domain/dates';
+	import { addDays, formatDate, formatDateTime } from '$lib/shared/domain/dates';
 
 	let { data } = $props();
 	const ops = $derived(data.ops);
@@ -95,6 +95,24 @@
 			</section>
 		{/if}
 	</div>
+{/if}
+
+{#if ops.awaitingPayment.length > 0}
+	<section class="card mb-4">
+		<h2 class="flex items-center justify-between border-b border-slate-200 px-4 py-2.5 font-semibold">Awaiting transfer payment<span class="text-sm font-normal text-slate-500">{ops.awaitingPayment.length}</span></h2>
+		<ul class="divide-y divide-slate-100">
+			{#each ops.awaitingPayment as p (p.reservationId)}
+				<li>
+					<a class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 text-sm hover:bg-slate-50" href={appPath(`/reservations/${p.reservationId}`)}>
+						<span><span class="font-medium">{p.guestName}</span> <span class="text-xs text-slate-500">{p.bookingCode}{p.rooms > 1 ? ` · ${p.rooms} rooms` : ''}</span></span>
+						<span>{p.channel ? TRANSFER_CHANNEL_LABEL[p.channel] : '—'} · <span class="tabular-nums">{formatMoney(p.depositDueCents, ops.currency)}</span></span>
+						<span class="text-xs text-slate-500">booked {formatDateTime(p.bookedAt, ops.timezone)} · arrival {formatDate(p.checkIn)}</span>
+						{#if p.checkIn < ops.businessDate}<span class="rounded bg-rose-100 px-2 py-0.5 text-xs font-medium text-rose-800">arrival passed</span>{/if}
+					</a>
+				</li>
+			{/each}
+		</ul>
+	</section>
 {/if}
 
 <div class="grid gap-4 lg:grid-cols-3">

@@ -1,7 +1,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { evaluateStay } from '$lib/shared/domain/availability';
 import { nightsOf } from '$lib/shared/domain/dates';
-import { formatMoney, quoteStay } from '$lib/shared/domain/money';
+import { depositCentsFor, formatMoney, quoteStay } from '$lib/shared/domain/money';
 import { evaluatePlan, priceNights } from '$lib/shared/domain/pricing';
 import { describeRule } from '$lib/shared/domain/tax';
 import { roomType } from '$lib/server/db/schema';
@@ -12,6 +12,7 @@ import { businessDate, loadPropertyBySlug } from '$lib/server/domain/property';
 import { loadPlanDays, NO_DAYS, plansForTypes } from '$lib/server/domain/rate-plans';
 import { validateStay } from '$lib/server/domain/reservations';
 import { loadTaxRules } from '$lib/server/domain/taxes';
+import { loadTransferInstructions } from '../transfer.server';
 import type { AvailabilityOffer, SearchAvailability } from './contract';
 
 export const searchAvailability: PublicQueryHandler<typeof SearchAvailability> = async (input, { db, now }) => {
@@ -50,7 +51,7 @@ export const searchAvailability: PublicQueryHandler<typeof SearchAvailability> =
 				fewLeft: verdict.bookable && verdict.remaining <= 3 ? verdict.remaining : null,
 				maxRooms: verdict.bookable ? Math.min(5, verdict.remaining) : 0,
 				quote: quoteStay(priced, taxRules, guests),
-				depositCents: quoteStay(priced.slice(0, 1), taxRules, guests).totalCents
+				depositCents: depositCentsFor(priced, taxRules, guests)
 			};
 		});
 	});
@@ -60,7 +61,7 @@ export const searchAvailability: PublicQueryHandler<typeof SearchAvailability> =
 			name: p.name,
 			currency: p.currency,
 			taxNotes: taxRules.map((r) => `${r.name} ${describeRule(r, money)}`),
-			bankTransferDetails: p.bankTransferDetails.trim() || null
+			transfer: await loadTransferInstructions(db, p)
 		},
 		checkIn: input.checkIn,
 		checkOut: input.checkOut,

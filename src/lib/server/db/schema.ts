@@ -33,7 +33,8 @@ import {
 	ROOM_POSTING_MODES,
 	STAFF_ROLES,
 	TAX_KINDS,
-	TAX_SCOPES
+	TAX_SCOPES,
+	TRANSFER_CHANNELS
 } from '../../shared/domain/enums';
 
 export const staffRole = pgEnum('staff_role', STAFF_ROLES);
@@ -51,6 +52,7 @@ export const taxKind = pgEnum('tax_kind', TAX_KINDS);
 export const taxScope = pgEnum('tax_scope', TAX_SCOPES);
 export const rateAdjustment = pgEnum('rate_adjustment', RATE_ADJUSTMENTS);
 export const bookingPaymentChoice = pgEnum('booking_payment_choice', BOOKING_PAYMENT_CHOICES);
+export const transferChannel = pgEnum('transfer_channel', TRANSFER_CHANNELS);
 
 const pk = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow();
@@ -73,6 +75,8 @@ export const property = pgTable(
 		invoicePrefix: text('invoice_prefix').notNull().default('INV-'),
 		/** Shown on the public payment page when set. Empty = bank transfer hidden. */
 		bankTransferDetails: text('bank_transfer_details').notNull().default(''),
+		/** Hotel inbox for guests' transfer proofs. Empty = GCash / bank transfer not offered. */
+		paymentEmail: text('payment_email').notNull().default(''),
 		description: text('description').notNull().default(''),
 		facilities: text('facilities').array().notNull().default(sql`'{}'::text[]`),
 		checkInTime: text('check_in_time').notNull().default(''),
@@ -189,6 +193,26 @@ export const photo = pgTable(
 		index('photo_gallery_idx').on(t.propertyId, t.roomTypeId, t.sortOrder),
 		check('photo_type_ck', sql`${t.contentType} IN ('image/jpeg', 'image/png', 'image/webp')`),
 		check('photo_size_ck', sql`octet_length(${t.bytes}) <= 368640`)
+	]
+);
+
+/** Payment QR per transfer channel. Replaced by delete + insert so the new id busts cached URLs. */
+export const paymentQr = pgTable(
+	'payment_qr',
+	{
+		id: pk(),
+		propertyId: uuid('property_id')
+			.notNull()
+			.references(() => property.id),
+		channel: transferChannel('channel').notNull(),
+		contentType: text('content_type').notNull(),
+		bytes: bytea('bytes').notNull(),
+		createdAt: createdAt()
+	},
+	(t) => [
+		uniqueIndex('payment_qr_property_channel_uq').on(t.propertyId, t.channel),
+		check('payment_qr_type_ck', sql`${t.contentType} IN ('image/jpeg', 'image/png', 'image/webp')`),
+		check('payment_qr_size_ck', sql`octet_length(${t.bytes}) <= 368640`)
 	]
 );
 
@@ -744,9 +768,21 @@ export const booking = pgTable(
 		billingCompany: text('billing_company'),
 		billingAddress: text('billing_address'),
 		billingTaxId: text('billing_tax_id'),
+		/** Set only for BANK_TRANSFER bookings made since the transfer flow. */
+		transferChannel: transferChannel('transfer_channel'),
+		/** Server-computed deposit the guest was asked to transfer, for the whole booking. */
+		depositDueCents: integer('deposit_due_cents'),
+		/** Transaction code recorded by front desk at confirmation; unique per property. */
+		transferReference: text('transfer_reference'),
 		createdAt: createdAt()
 	},
-	(t) => [index('booking_guest_account_idx').on(t.guestAccountId)]
+	(t) => [
+		index('booking_guest_account_idx').on(t.guestAccountId),
+		uniqueIndex('booking_transfer_reference_uq')
+			.on(t.propertyId, t.transferReference)
+			.where(sql`${t.transferReference} IS NOT NULL`),
+		nonNegative('booking_deposit_due_nn', t.depositDueCents)
+	]
 );
 
 /**

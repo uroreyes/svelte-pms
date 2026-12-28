@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { query } from '$lib/shared/cqrs/contract';
 import { shortText } from '$lib/shared/cqrs/schemas';
-import type { ReservationStatus } from '$lib/shared/domain/enums';
+import type { ReservationStatus, TransferChannel } from '$lib/shared/domain/enums';
 
 export interface BookingConfirmationView {
 	propertyName: string;
@@ -21,6 +21,18 @@ export interface BookingConfirmationView {
 		totalCents: number;
 		nights: { date: string; rateCents: number }[];
 	}[];
+	/** Set while a room of an online transfer booking awaits front-desk confirmation. */
+	payment: {
+		/** The booking's code, also when the lookup used a room code. */
+		bookingCode: string;
+		channel: TransferChannel;
+		/** Hotel payment inbox; '' when it has been cleared. */
+		email: string;
+		qrId: string | null;
+		details: string | null;
+		/** Deposit for the whole booking. */
+		depositDueCents: number;
+	} | null;
 }
 
 export const GetConfirmation = query<BookingConfirmationView>()({

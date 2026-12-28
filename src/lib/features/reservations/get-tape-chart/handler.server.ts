@@ -22,7 +22,7 @@ export const getTapeChart: QueryHandler<typeof GetTapeChart> = async (input, { d
 			.where(
 				and(
 					eq(reservation.propertyId, p.id),
-					inArray(reservation.status, ['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT']),
+					inArray(reservation.status, ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT']),
 					lt(reservation.checkIn, end),
 					gt(reservation.checkOut, start)
 				)

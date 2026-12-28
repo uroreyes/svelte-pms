@@ -102,7 +102,7 @@ const probe = {
 };
 
 describe('permission coverage (no DB)', () => {
-	it('maps every contract to a permission key, public or authenticated, 68 in total', () => {
+	it('maps every contract to a permission key, public or authenticated, 73 in total', () => {
 		const mods = import.meta.glob('../features/**/contract.ts', { eager: true }) as Record<string, Record<string, unknown>>;
 		const contracts = Object.values(mods)
 			.flatMap((m) => Object.values(m))
@@ -110,17 +110,17 @@ describe('permission coverage (no DB)', () => {
 		const keys: readonly unknown[] = PERMISSION_KEYS;
 		for (const c of contracts) expect(c.permission === 'public' || c.permission === 'authenticated' || keys.includes(c.permission), c.name).toBe(true);
 		expect(contracts.filter((c) => c.permission === 'public').map((c) => c.name).sort()).toEqual(
-			['bookingEngine.book', 'bookingEngine.calendar', 'bookingEngine.confirmation', 'bookingEngine.hold', 'bookingEngine.hotel', 'bookingEngine.myBookings', 'bookingEngine.photo', 'bookingEngine.search', 'channels.ingestReservation']
+			['bookingEngine.book', 'bookingEngine.calendar', 'bookingEngine.confirmation', 'bookingEngine.hold', 'bookingEngine.hotel', 'bookingEngine.myBookings', 'bookingEngine.paymentQr', 'bookingEngine.photo', 'bookingEngine.search', 'channels.ingestReservation']
 		);
 		expect(contracts.filter((c) => c.permission === 'authenticated').map((c) => c.name)).toEqual(['account.changePassword']);
-		expect(contracts).toHaveLength(68);
-		expect(new Set(contracts.map((c) => c.name)).size).toBe(68);
+		expect(contracts).toHaveLength(73);
+		expect(new Set(contracts.map((c) => c.name)).size).toBe(73);
 	});
 
 	it('pins every contract to its permission (security contract)', () => {
 		const P = 'public' as const;
 		const EXPECTED: Record<string, PermissionKey | 'public' | 'authenticated'> = {
-			'bookingEngine.search': P, 'bookingEngine.book': P, 'bookingEngine.confirmation': P, 'bookingEngine.calendar': P, 'bookingEngine.hotel': P, 'bookingEngine.photo': P, 'bookingEngine.hold': P, 'bookingEngine.myBookings': P, 'channels.ingestReservation': P,
+			'bookingEngine.search': P, 'bookingEngine.book': P, 'bookingEngine.confirmation': P, 'bookingEngine.calendar': P, 'bookingEngine.hotel': P, 'bookingEngine.photo': P, 'bookingEngine.hold': P, 'bookingEngine.myBookings': P, 'bookingEngine.paymentQr': P, 'channels.ingestReservation': P,
 			'frontDesk.dailyOps': 'frontDesk.view',
 			'frontDesk.checkIn': 'frontDesk.manage', 'frontDesk.checkOut': 'frontDesk.manage',
 			'reservations.tapeChart': 'tapeChart.view',
@@ -128,6 +128,7 @@ describe('permission coverage (no DB)', () => {
 			'reservations.search': 'reservations.view', 'reservations.detail': 'reservations.view', 'audit.log': 'reservations.view',
 			'reservations.create': 'reservations.manage', 'reservations.modify': 'reservations.manage', 'reservations.cancel': 'reservations.manage',
 			'reservations.markNoShow': 'reservations.manage', 'reservations.assignRoom': 'reservations.manage', 'reservations.moveRoom': 'reservations.manage',
+			'reservations.confirmTransfer': 'folio.manage', 'reservations.rejectTransfer': 'reservations.manage',
 			'folio.ledger': 'folio.view',
 			'folio.recordPayment': 'folio.manage', 'folio.refundPayment': 'folio.manage', 'folio.voidItem': 'folio.manage', 'folio.transferItem': 'folio.manage',
 			'folio.openSplit': 'folio.manage', 'folio.updateBilling': 'folio.manage', 'folio.postRoomCharges': 'folio.manage',
@@ -146,6 +147,7 @@ describe('permission coverage (no DB)', () => {
 			'setup.get': 'setup.manage', 'setup.updatePropertySettings': 'setup.manage', 'setup.createRoomType': 'setup.manage', 'setup.createRoomUnit': 'setup.manage',
 			'setup.upsertCatalogItem': 'setup.manage', 'setup.upsertRatePlan': 'setup.manage', 'setup.upsertTaxRule': 'setup.manage',
 			'setup.updateRoomType': 'setup.manage', 'setup.uploadPhoto': 'setup.manage', 'setup.updatePhoto': 'setup.manage', 'setup.deletePhoto': 'setup.manage',
+			'setup.uploadPaymentQr': 'setup.manage', 'setup.deletePaymentQr': 'setup.manage',
 			'access.permissions': 'roles.manage', 'access.savePermissions': 'roles.manage',
 			'staff.list': 'staff.manage', 'staff.create': 'staff.manage', 'staff.update': 'staff.manage', 'staff.resetPassword': 'staff.manage',
 			'account.changePassword': 'authenticated'
@@ -158,7 +160,7 @@ describe('permission coverage (no DB)', () => {
 				actual[c.name] = c.permission;
 			}
 		}
-		expect(Object.keys(EXPECTED)).toHaveLength(68);
+		expect(Object.keys(EXPECTED)).toHaveLength(73);
 		expect(actual).toEqual(EXPECTED);
 	});
 

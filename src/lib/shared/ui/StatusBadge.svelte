@@ -1,5 +1,5 @@
 <script lang="ts">
-	let { status }: { status: string } = $props();
+	let { status, label }: { status: string; label?: string | undefined } = $props();
 	const styles: Record<string, string> = {
 		CONFIRMED: 'bg-blue-100 text-blue-800',
 		CHECKED_IN: 'bg-emerald-100 text-emerald-800',
@@ -19,5 +19,5 @@
 </script>
 
 <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold {styles[status] ?? 'bg-slate-100 text-slate-700'}">
-	{status.replaceAll('_', ' ')}
+	{label ?? status.replaceAll('_', ' ')}
 </span>

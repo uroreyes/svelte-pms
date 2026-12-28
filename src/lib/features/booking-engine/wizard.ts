@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import type { ApiError } from '$lib/shared/cqrs/contract';
 import { isIsoDate } from '$lib/shared/domain/dates';
-import { BOOKING_PAYMENT_CHOICES, type BookingPaymentChoice } from '$lib/shared/domain/enums';
+import { BOOKING_PAYMENT_CHOICES, TRANSFER_CHANNELS, type BookingPaymentChoice, type TransferChannel } from '$lib/shared/domain/enums';
 import type { CreatedBooking } from './create-booking/contract';
 import type { AvailabilityOffer } from './search-availability/contract';
 
@@ -26,6 +26,8 @@ export interface Draft {
 	notes: string;
 	billing: { name: string; company: string; address: string; taxId: string };
 	paymentChoice: BookingPaymentChoice;
+	/** GCash or bank; only sent with BANK_TRANSFER. */
+	transferChannel: TransferChannel | null;
 	/** One-shot message shown on the hotel page. */
 	notice: string;
 }
@@ -39,7 +41,8 @@ export interface DoneRecord {
 	rooms: { name: string; planName: string }[];
 	guestName: string;
 	paymentChoice: BookingPaymentChoice;
-	bankTransferDetails: string | null;
+	/** How to pay by transfer; null when paying at the hotel. Records saved by an older version lack it. */
+	transfer: { channel: TransferChannel; email: string; qrId: string | null; details: string | null } | null;
 	/** Amount to deposit now; null when paying at the hotel. */
 	depositCents: number | null;
 }
@@ -63,6 +66,7 @@ const draftSchema = z.object({
 	notes: text,
 	billing: billing.catch(() => billing.parse({})),
 	paymentChoice: z.enum(BOOKING_PAYMENT_CHOICES).catch('PAY_AT_HOTEL'),
+	transferChannel: z.enum(TRANSFER_CHANNELS).nullable().catch(null),
 	notice: text
 });
 

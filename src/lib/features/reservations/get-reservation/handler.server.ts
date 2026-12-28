@@ -63,13 +63,22 @@ export const getReservation: QueryHandler<typeof GetReservation> = async ({ rese
 	if (r.bookingId) {
 		const [b] = await db.select().from(booking).where(and(eq(booking.id, r.bookingId), eq(booking.propertyId, actor.propertyId)));
 		if (b) {
+			const pending = await db
+				.select({ total: reservation.quotedTotalCents })
+				.from(reservation)
+				.where(and(eq(reservation.bookingId, b.id), eq(reservation.propertyId, actor.propertyId), eq(reservation.status, 'PENDING')));
 			webBooking = {
 				code: b.confirmationCode,
 				paymentChoice: b.paymentChoice,
 				billingName: b.billingName,
 				billingCompany: b.billingCompany,
 				billingAddress: b.billingAddress,
-				billingTaxId: b.billingTaxId
+				billingTaxId: b.billingTaxId,
+				transferChannel: b.transferChannel,
+				depositDueCents: b.depositDueCents,
+				transferReference: b.transferReference,
+				pendingTotalCents: pending.reduce((sum, x) => sum + x.total, 0),
+				pendingRooms: pending.length
 			};
 		}
 		const siblings = await db

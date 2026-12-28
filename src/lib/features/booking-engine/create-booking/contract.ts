@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { command } from '$lib/shared/cqrs/contract';
 import { cents, guestInput, id, isoDate, optionalText } from '$lib/shared/cqrs/schemas';
-import { BOOKING_PAYMENT_CHOICES } from '$lib/shared/domain/enums';
+import { BOOKING_PAYMENT_CHOICES, TRANSFER_CHANNELS } from '$lib/shared/domain/enums';
 
 export interface CreatedBooking {
 	/** Booking (group) code — quote this for the whole stay. */
@@ -37,6 +37,8 @@ export const CreateBooking = command<CreatedBooking>()({
 		notes: optionalText(500),
 		/** The guest's choice only; no payment is recorded. */
 		paymentChoice: z.enum(BOOKING_PAYMENT_CHOICES).default('PAY_AT_HOTEL'),
+		/** Required for BANK_TRANSFER; ignored for PAY_AT_HOTEL. */
+		transferChannel: z.enum(TRANSFER_CHANNELS).optional(),
 		// Flat, not nested: audit redaction is by key name (PII_KEYS).
 		billingName: optionalText(120),
 		billingCompany: optionalText(160),

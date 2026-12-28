@@ -13,6 +13,7 @@ const EMPTY: Draft = {
 	notes: '',
 	billing: { name: '', company: '', address: '', taxId: '' },
 	paymentChoice: 'PAY_AT_HOTEL',
+	transferChannel: null,
 	notice: ''
 };
 
@@ -22,7 +23,8 @@ const complete = (): Draft => ({
 	checkOut: '2030-05-03',
 	rooms: [{ roomTypeId: 'a', ratePlanId: null }],
 	guest: { firstName: 'Ana', lastName: 'Cruz', email: 'ana@example.com', phone: '' },
-	billing: { name: 'Ana Cruz', company: '', address: '1 Main St', taxId: '' }
+	billing: { name: 'Ana Cruz', company: '', address: '1 Main St', taxId: '' },
+	transferChannel: null
 });
 
 const offer = (roomTypeId: string, ratePlanId: string | null, over: Partial<AvailabilityOffer> = {}): AvailabilityOffer => ({
@@ -57,6 +59,11 @@ describe('draft parsing', () => {
 		const draft: Draft = { ...complete(), paymentChoice: 'BANK_TRANSFER' };
 		expect(parseDraft(JSON.stringify(draft))).toEqual(draft);
 		expect(parseDraft(JSON.stringify({ ...draft, paymentChoice: 'CARD' })).paymentChoice).toBe('PAY_AT_HOTEL');
+	});
+
+	it('keeps a known transfer channel and drops an unknown one to null', () => {
+		expect(parseDraft(JSON.stringify({ transferChannel: 'GCASH' })).transferChannel).toBe('GCASH');
+		expect(parseDraft(JSON.stringify({ transferChannel: 'PAYPAL' })).transferChannel).toBeNull();
 	});
 
 	it('drops a malformed holdId to an empty string and keeps a valid one', () => {

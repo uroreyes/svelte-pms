@@ -23,6 +23,8 @@ import { GetReservation } from '$lib/features/reservations/get-reservation/contr
 import { getReservation } from '$lib/features/reservations/get-reservation/handler.server';
 import { CheckIn } from '$lib/features/front-desk/check-in/contract';
 import { makeCheckIn } from '$lib/features/front-desk/check-in/handler.server';
+import { ConfirmTransfer } from '$lib/features/reservations/confirm-transfer/contract';
+import { confirmTransfer } from '$lib/features/reservations/confirm-transfer/handler.server';
 import { UpdateFolioBilling } from '$lib/features/folio/update-folio-billing/contract';
 import { updateFolioBilling } from '$lib/features/folio/update-folio-billing/handler.server';
 
@@ -38,6 +40,10 @@ afterAll(async () => close?.());
 const DATE = '2030-03-10';
 const NEXT = '2030-03-11';
 const BANK = 'Acme Bank 0099-1234-5678';
+const PAY_EMAIL = 'payments@hotel.test';
+/** A guest's choice of the bank option (vs GCash). */
+const byBank = { paymentChoice: 'BANK_TRANSFER', transferChannel: 'BANK' } as const;
+const noTransfer = { transferChannel: null, depositDueCents: null, transferReference: null, pendingTotalCents: 0, pendingRooms: 0 };
 /** One night, 100.00 + 10% tax. */
 const NIGHT = 11000;
 const billing = { billingName: 'Zed Payer', billingCompany: 'Globex Holdings', billingAddress: '1 Quay Street, Cebu', billingTaxId: 'TIN-555-777' };
@@ -61,9 +67,13 @@ const book = (f: Fixture, over: Record<string, unknown> = {}, rooms = 1) =>
 	);
 const settings = (f: Fixture, over: Record<string, unknown> = {}, actor = f.admin) =>
 	executeCommand(UpdatePropertySettings, updatePropertySettings, { name: 'Hotel', address: '', currency: 'USD', timezone: 'UTC', roomPostingMode: 'NIGHTLY', ...over }, { db, actor, now: NOW });
+/** Transfer is offered only once a payment inbox is set; `bankTransferDetails` adds the bank option. */
+const enableBank = (f: Fixture, details = BANK) => settings(f, { paymentEmail: PAY_EMAIL, bankTransferDetails: details });
 const storedBank = async (f: Fixture) => (await executeQuery(GetSetup, getSetup, {}, ctx(f))).property.bankTransferDetails;
 const publicBank = async (f: Fixture) =>
-	(await executePublicQuery(SearchAvailability, searchAvailability, { property: f.slug, checkIn: DATE, checkOut: NEXT }, { db, now: NOW })).property.bankTransferDetails;
+	(await executePublicQuery(SearchAvailability, searchAvailability, { property: f.slug, checkIn: DATE, checkOut: NEXT }, { db, now: NOW })).property.transfer?.options.find(
+		(o) => o.channel === 'BANK'
+	)?.details ?? null;
 const bookingsOf = (f: Fixture) => db.select().from(booking).where(eq(booking.propertyId, f.propertyId));
 const roomsOf = (f: Fixture) => db.select().from(reservation).where(eq(reservation.propertyId, f.propertyId));
 const foliosOf = (f: Fixture) => db.select().from(folio).where(eq(folio.propertyId, f.propertyId));
@@ -76,8 +86,8 @@ describe.skipIf(!TEST_DB_URL)('booking wizard (integration)', () => {
 		it('stores the payment choice and the four billing fields', async () => {
 			const f = await std();
 			await book(f, billing);
-			await settings(f, { bankTransferDetails: BANK });
-			await book(f, { paymentChoice: 'BANK_TRANSFER' });
+			await enableBank(f);
+			await book(f, byBank);
 			const rows = await bookingsOf(f);
 			expect(rows).toHaveLength(2);
 			expect(rows.find((b) => b.paymentChoice === 'PAY_AT_HOTEL')).toMatchObject(billing);
@@ -96,8 +106,8 @@ describe.skipIf(!TEST_DB_URL)('booking wizard (integration)', () => {
 
 		it.each(['', '   \n '])('rejects BANK_TRANSFER when the details are %j and writes nothing', async (details) => {
 			const f = await std();
-			await db.update(property).set({ bankTransferDetails: details }).where(eq(property.id, f.propertyId));
-			expect(await code(book(f, { paymentChoice: 'BANK_TRANSFER', ...billing }))).toBe('VALIDATION');
+			await db.update(property).set({ paymentEmail: PAY_EMAIL, bankTransferDetails: details }).where(eq(property.id, f.propertyId));
+			expect(await code(book(f, { ...byBank, ...billing }))).toBe('VALIDATION');
 			expect(await bookingsOf(f)).toEqual([]);
 			expect(await roomsOf(f)).toEqual([]);
 			expect(await db.select().from(guestTable).where(eq(guestTable.propertyId, f.propertyId))).toEqual([]);
@@ -117,10 +127,11 @@ describe.skipIf(!TEST_DB_URL)('booking wizard (integration)', () => {
 
 		it("neither enables nor shows another property's bank details", async () => {
 			const other = await std();
-			await settings(other, { bankTransferDetails: BANK });
+			await enableBank(other);
 			const mine = await std();
+			await settings(mine, { paymentEmail: PAY_EMAIL });
 			expect(await publicBank(mine)).toBeNull();
-			expect(await code(book(mine, { paymentChoice: 'BANK_TRANSFER' }))).toBe('VALIDATION');
+			expect(await code(book(mine, byBank))).toBe('VALIDATION');
 			expect(await publicBank(other)).toBe(BANK);
 		});
 	});
@@ -149,7 +160,7 @@ describe.skipIf(!TEST_DB_URL)('booking wizard (integration)', () => {
 		it('keeps the details when omitted, clears them on empty string', async () => {
 			const f = await std();
 			expect(await storedBank(f)).toBe('');
-			await settings(f, { bankTransferDetails: `  ${BANK}  ` });
+			await settings(f, { paymentEmail: PAY_EMAIL, bankTransferDetails: `  ${BANK}  ` });
 			expect(await storedBank(f)).toBe(BANK);
 			await settings(f, { name: 'Renamed' });
 			expect(await storedBank(f)).toBe(BANK);
@@ -172,18 +183,27 @@ describe.skipIf(!TEST_DB_URL)('booking wizard (integration)', () => {
 			const f = await std();
 			const b = await book(f, billing);
 			const r = await detail(f, (await roomsOf(f))[0]!.id);
-			expect(r.webBooking).toEqual({ code: b.confirmationCode, paymentChoice: 'PAY_AT_HOTEL', ...billing });
+			expect(r.webBooking).toEqual({ code: b.confirmationCode, paymentChoice: 'PAY_AT_HOTEL', ...billing, ...noTransfer });
 			expect(r.booking).toBeNull();
 		});
 
 		it('shows the same webBooking on every room of a multi-room booking', async () => {
 			const f = await std();
-			await settings(f, { bankTransferDetails: BANK });
-			const b = await book(f, { paymentChoice: 'BANK_TRANSFER' }, 2);
+			await enableBank(f);
+			const b = await book(f, byBank, 2);
 			const views = await Promise.all((await roomsOf(f)).map((r) => detail(f, r.id)));
 			expect(views).toHaveLength(2);
 			for (const r of views) {
-				expect(r.webBooking).toEqual({ code: b.confirmationCode, paymentChoice: 'BANK_TRANSFER', ...noBilling });
+				expect(r.webBooking).toEqual({
+					code: b.confirmationCode,
+					paymentChoice: 'BANK_TRANSFER',
+					...noBilling,
+					transferChannel: 'BANK',
+					depositDueCents: 2 * NIGHT,
+					transferReference: null,
+					pendingTotalCents: 2 * NIGHT,
+					pendingRooms: 2
+				});
 				expect(r.booking?.rooms).toHaveLength(2);
 			}
 		});
@@ -228,17 +248,21 @@ describe.skipIf(!TEST_DB_URL)('booking wizard (integration)', () => {
 	describe('audit redaction', () => {
 		it('keeps billing, company and bank values out of the audit trail', async () => {
 			const f = await std();
-			await settings(f, { bankTransferDetails: BANK });
-			await book(f, { ...billing, paymentChoice: 'BANK_TRANSFER', checkIn: TODAY, checkOut: addDays(TODAY, 1) });
-			const { folioId } = await executeCommand(CheckIn, checkIn, { reservationId: (await roomsOf(f))[0]!.id, roomUnitId: f.types[0]!.units[0]!.id, idDocumentType: 'Passport', idDocumentNumber: 'P7654321' }, ctx(f));
+			await enableBank(f);
+			await book(f, { ...billing, ...byBank, checkIn: TODAY, checkOut: addDays(TODAY, 1) });
+			const reservationId = (await roomsOf(f))[0]!.id;
+			await executeCommand(ConfirmTransfer, confirmTransfer, { reservationId, amountCents: NIGHT, referenceNo: 'GC-7788990011' }, ctx(f));
+			const { folioId } = await executeCommand(CheckIn, checkIn, { reservationId, roomUnitId: f.types[0]!.units[0]!.id, idDocumentType: 'Passport', idDocumentNumber: 'P7654321' }, ctx(f));
+			// the folio opened at confirmation carries the billing prefill and is reused by check-in
+			expect(await foliosOf(f)).toEqual([expect.objectContaining({ id: folioId, payerName: 'Zed Payer', companyName: 'Globex Holdings', taxId: 'TIN-555-777', billingAddress: '1 Quay Street, Cebu' })]);
 			await executeCommand(UpdateFolioBilling, updateFolioBilling, { folioId, payerName: 'Quin Sponsor', companyName: 'Initech Ltd', taxId: 'VAT-808', billingAddress: '9 Harbor Road' }, ctx(f));
 
 			const rows = await db.select().from(auditEvent).where(eq(auditEvent.propertyId, f.propertyId));
-			for (const command of ['bookingEngine.book', 'setup.updatePropertySettings', 'folio.updateBilling']) {
+			for (const command of ['bookingEngine.book', 'setup.updatePropertySettings', 'reservations.confirmTransfer', 'folio.updateBilling']) {
 				expect(rows.filter((r) => r.command === command), command).toHaveLength(1);
 			}
 			const json = JSON.stringify(rows.map((r) => [r.input, r.result]));
-			for (const secret of [...Object.values(billing), BANK, 'Quin Sponsor', 'Initech Ltd', 'VAT-808', '9 Harbor Road']) {
+			for (const secret of [...Object.values(billing), BANK, 'GC-7788990011', 'GC7788990011', 'Quin Sponsor', 'Initech Ltd', 'VAT-808', '9 Harbor Road']) {
 				expect(json, secret).not.toContain(secret);
 			}
 			expect(rows.find((r) => r.command === 'bookingEngine.book')!.input).toMatchObject({ billingName: '[redacted]', paymentChoice: 'BANK_TRANSFER' });
