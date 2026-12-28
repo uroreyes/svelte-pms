@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, countDistinct, eq } from 'drizzle-orm';
+import { and, countDistinct, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { booking, bookingHold, bookingHoldRoom, guest, guestAccount, reservation } from '$lib/server/db/schema';
 import type { Tx } from '$lib/server/db/client';
 import type { PublicCommandHandler } from '$lib/server/cqrs/execute';
@@ -12,17 +12,53 @@ import type { CreateBooking, CreatedBooking } from './contract';
 
 /** Unpaid transfer bookings hold inventory until staff act, so one account may only have this many. */
 const MAX_PENDING_TRANSFER_BOOKINGS = 2;
+/** Upcoming unpaid bookings (pay at hotel or awaiting transfer) per account or contact email. */
+const MAX_UNPAID_BOOKINGS = 3;
 
-async function assertUnderPendingCap(tx: Tx, propertyId: string, accountId: string): Promise<void> {
-	// Serializes the account's submits, so parallel ones cannot all pass the count.
-	await tx.select({ id: guestAccount.id }).from(guestAccount).where(eq(guestAccount.id, accountId)).for('no key update');
-	const [row] = await tx
+interface BookingCapSubject {
+	propertyId: string;
+	accountId: string;
+	contactEmail: string;
+	today: string;
+	byTransfer: boolean;
+}
+
+async function assertUnderBookingCaps(tx: Tx, { propertyId, accountId, contactEmail, today, byTransfer }: BookingCapSubject): Promise<void> {
+	// Serializes submits by account, then by contact email, so parallel ones cannot all pass the counts.
+	const [accountRow] = await tx
+		.select({ id: guestAccount.id })
+		.from(guestAccount)
+		.where(and(eq(guestAccount.id, accountId), eq(guestAccount.propertyId, propertyId)))
+		.for('no key update');
+	if (!accountRow) throw unauthenticated();
+	await tx.execute(sql`select pg_advisory_xact_lock(14, hashtext(${propertyId}::text || ':' || lower(${contactEmail}::text)))`);
+
+	if (byTransfer) {
+		const [pending] = await tx
+			.select({ total: countDistinct(booking.id) })
+			.from(booking)
+			.innerJoin(reservation, eq(reservation.bookingId, booking.id))
+			.where(and(eq(booking.guestAccountId, accountId), eq(booking.propertyId, propertyId), eq(reservation.status, 'PENDING')));
+		if (pending!.total >= MAX_PENDING_TRANSFER_BOOKINGS) {
+			throw conflict('You already have bookings awaiting payment. Pay for them or contact the front desk before booking again');
+		}
+	}
+
+	const [unpaid] = await tx
 		.select({ total: countDistinct(booking.id) })
 		.from(booking)
 		.innerJoin(reservation, eq(reservation.bookingId, booking.id))
-		.where(and(eq(booking.guestAccountId, accountId), eq(booking.propertyId, propertyId), eq(reservation.status, 'PENDING')));
-	if (row!.total >= MAX_PENDING_TRANSFER_BOOKINGS) {
-		throw conflict('You already have bookings awaiting payment. Pay for them or contact the front desk before booking again');
+		.innerJoin(guest, eq(guest.id, reservation.guestId))
+		.where(
+			and(
+				eq(booking.propertyId, propertyId),
+				or(eq(booking.guestAccountId, accountId), sql`lower(${guest.email}) = lower(${contactEmail}::text)`),
+				gt(reservation.checkOut, today),
+				or(eq(reservation.status, 'PENDING'), and(eq(reservation.status, 'CONFIRMED'), isNull(booking.transferReference)))
+			)
+		);
+	if (unpaid!.total >= MAX_UNPAID_BOOKINGS) {
+		throw conflict('You have reached the limit of upcoming unpaid bookings. Please contact the front desk to book more.');
 	}
 }
 
@@ -54,15 +90,16 @@ export const createBooking: PublicCommandHandler<typeof CreateBooking> = async (
 		throw conflict(`You already booked with this session. Your booking code is ${code}.`, { bookedCode: code });
 	}
 	if (input.holdId && !hold?.active) throw conflict('Your session has expired — refresh to continue', { expired: true });
-	if (input.checkIn < businessDate(p, now)) throw invalid('Check-in cannot be in the past');
+	const today = businessDate(p, now);
+	if (input.checkIn < today) throw invalid('Check-in cannot be in the past');
 	const byTransfer = input.paymentChoice === 'BANK_TRANSFER';
 	const transferChannel = byTransfer ? (input.transferChannel ?? null) : null;
 	if (byTransfer) {
 		const transfer = await loadTransferInstructions(db, p);
 		if (!transfer) throw invalid('Bank transfer is not available for this property');
 		if (!transfer.options.some((o) => o.channel === transferChannel)) throw invalid('Choose GCash or bank transfer');
-		await assertUnderPendingCap(db, p.id, account.accountId);
 	}
+	await assertUnderBookingCaps(db, { propertyId: p.id, accountId: account.accountId, contactEmail: g.email, today, byTransfer });
 
 	const [guestRow] = await db
 		.insert(guest)
