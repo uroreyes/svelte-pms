@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import PendingPaymentsBadge from '$lib/features/front-desk/get-pending-payments/PendingPaymentsBadge.svelte';
 	import { STAFF_ROLE_LABEL } from '$lib/shared/domain/enums';
 	import { appPath, routePath } from '$lib/shared/paths';
 	import { visibleNav } from '$lib/shared/ui/nav';
@@ -17,8 +18,8 @@
 				{#each visible as item (item.href)}
 					<a
 						href={appPath(item.href)}
-						class="border-b-2 px-2.5 py-3 whitespace-nowrap {active(item.href) ? 'border-brand-500 text-white' : 'border-transparent text-slate-300 hover:text-white'}"
-						aria-current={active(item.href) ? 'page' : undefined}>{item.label}</a
+						class="border-b-2 px-2.5 py-3 whitespace-nowrap {item.href === '/' ? 'relative ' : ''}{active(item.href) ? 'border-brand-500 text-white' : 'border-transparent text-slate-300 hover:text-white'}"
+						aria-current={active(item.href) ? 'page' : undefined}>{item.label}{#if item.href === '/'}<PendingPaymentsBadge />{/if}</a
 					>
 				{/each}
 			</nav>

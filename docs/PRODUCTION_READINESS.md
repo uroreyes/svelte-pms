@@ -32,7 +32,7 @@ Effort: **S** < ½ day · **M** 1–2 days · **L** 3+ days.
 | [PR-10](#pr-10--overstay-handling) | Overstay handling | P1 | S | ✅ Done (2026-11-15) |
 | [PR-11](#pr-11--early-departure-releases-unused-nights) | Early departure releases unused nights | P1 | S | ✅ Done (2026-11-15) |
 | [PR-12](#pr-12--booking-guarantee-deposit--cancellation-policy) | Booking guarantee / deposit + cancellation policy | P1 | L | ☐ Open |
-| [PR-13](#pr-13--guest-confirmation-emails) | Guest confirmation emails | P1 | M | ☐ Open |
+| [PR-13](#pr-13--guest-confirmation-emails) | Guest confirmation emails | P1 | M | 🟡 Partial (2026-12-28) |
 | [PR-14](#pr-14--booking-engine-abuse-protection) | Booking engine abuse protection | P1 | S | ☐ Open |
 | [PR-15](#pr-15--multi-room-bookings) | Multi-room bookings | P1 | M | ✅ Done (2026-11-15) |
 | [PR-16](#pr-16--rate-plans--occupancy-pricing) | Rate plans & occupancy pricing | P1 | L | ✅ Done (2026-11-15) |
@@ -291,7 +291,9 @@ Don't auto-post without a reservation night/rate.
 ---
 
 ### PR-13 · Guest confirmation emails
-**Status:** ☐ Open · **Sev:** P1 · **Effort:** M
+**Status:** 🟡 Partial (2026-12-28) · **Sev:** P1 · **Effort:** M
+
+> 2026-12-28: online bookings now email the guest (booked, awaiting transfer, confirmed, not confirmed). Still open: retry and send status on the reservation page; modification, cancellation, pre-arrival and receipt mails.
 
 > 2026-12-26: SMTP transport and account mails (confirm address, reset password) exist; booking emails still open.
 

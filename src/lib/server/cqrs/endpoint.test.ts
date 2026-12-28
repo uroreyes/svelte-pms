@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { query } from '$lib/shared/cqrs/contract';
-import { publicFile, readJsonBody } from './endpoint';
+import { publicFile, readJsonBody, runAfterCommit } from './endpoint';
 import { notFound } from './errors';
 
 const post = (body: string, contentType = 'application/json') =>
@@ -66,5 +66,61 @@ describe('publicFile', () => {
 		expect(res.status).toBe(404);
 		expect(res.headers.get('cache-control')).toBe('no-store');
 		expect(await res.json()).toEqual({ ok: false, error: { code: 'NOT_FOUND', message: 'Photo not found' } });
+	});
+});
+
+describe('runAfterCommit', () => {
+	const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+	const spyLog = () => vi.spyOn(console, 'error').mockImplementation(() => {});
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it('hands a fresh result to `after` without running it inline', async () => {
+		const after = vi.fn();
+		runAfterCommit('test.cmd', { id: 'a' }, after);
+		expect(after).not.toHaveBeenCalled();
+		await settle();
+		expect(after).toHaveBeenCalledExactlyOnceWith({ id: 'a' });
+	});
+
+	it('skips a replayed result', async () => {
+		const after = vi.fn();
+		runAfterCommit('test.cmd', { id: 'a', replayed: true }, after);
+		await settle();
+		expect(after).not.toHaveBeenCalled();
+	});
+
+	it('contains a synchronous throw and logs the error name, not the message', async () => {
+		const log = spyLog();
+		expect(() =>
+			runAfterCommit('test.cmd', {}, () => {
+				throw new TypeError('could not reach guest@example.com');
+			})
+		).not.toThrow();
+		await settle();
+		expect(log.mock.calls).toEqual([['[after-commit] test.cmd failed', 'TypeError']]);
+	});
+
+	it('contains a rejection and logs only its code', async () => {
+		const log = spyLog();
+		const error = Object.assign(new Error('550 guest@example.com rejected'), { code: 'EENVELOPE' });
+		runAfterCommit('test.cmd', {}, () => Promise.reject(error));
+		await settle();
+		expect(log.mock.calls).toEqual([['[after-commit] test.cmd failed', 'EENVELOPE']]);
+	});
+
+	it('logs "unknown" for a non-Error rejection', async () => {
+		const log = spyLog();
+		runAfterCommit('test.cmd', {}, () => Promise.reject('guest@example.com'));
+		await settle();
+		expect(log.mock.calls).toEqual([['[after-commit] test.cmd failed', 'unknown']]);
+	});
+
+	it('returns at once when `after` never resolves', async () => {
+		const after = vi.fn(() => new Promise<void>(() => {}));
+		expect(runAfterCommit('test.cmd', {}, after)).toBeUndefined();
+		await settle();
+		expect(after).toHaveBeenCalledOnce();
 	});
 });

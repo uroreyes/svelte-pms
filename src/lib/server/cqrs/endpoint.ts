@@ -5,7 +5,7 @@
  */
 import { json, type RequestEvent, type RequestHandler } from '@sveltejs/kit';
 import type { z } from 'zod';
-import type { ApiResult, CommandContract, QueryContract } from '$lib/shared/cqrs/contract';
+import type { ApiResult, CommandContract, QueryContract, ResultOf } from '$lib/shared/cqrs/contract';
 import { getDb } from '../db';
 import { DomainError, toApiError } from './errors';
 import {
@@ -56,6 +56,22 @@ async function respond<T>(name: string, run: () => Promise<T>, okStatus = 200): 
 	}
 }
 
+/** Side effect run by an adapter once the command's transaction has committed. */
+export type AfterCommit<R> = (result: R) => Promise<void> | void;
+
+/** Fire and forget: never delays or fails the response. Replayed results are skipped. */
+export function runAfterCommit<R>(name: string, result: R, after?: AfterCommit<R>): void {
+	if (!after || (result as { replayed?: unknown } | null | undefined)?.replayed) return;
+	void Promise.resolve()
+		.then(() => after(result))
+		.catch((e: unknown) => {
+			// Code or name only: error messages may contain addresses (SMTP).
+			const code = (e as { code?: unknown } | null | undefined)?.code;
+			const label = typeof code === 'string' ? code : e instanceof Error ? e.name : 'unknown';
+			console.error(`[after-commit] ${name} failed`, label);
+		});
+}
+
 function guardRate(event: RequestEvent, bucket: string, limit: number, windowMs: number): void {
 	if (!rateLimit(`${bucket}:${event.getClientAddress()}`, limit, windowMs)) {
 		throw new DomainError('RATE_LIMITED', 'Too many requests — try again shortly');
@@ -69,15 +85,21 @@ export function staffQuery<C extends QueryContract>(contract: C, handler: QueryH
 		);
 }
 
-export function staffCommand<C extends CommandContract>(contract: C, handler: CommandHandler<C>, opts?: { maxBodyBytes: number }): RequestHandler {
+export function staffCommand<C extends CommandContract>(
+	contract: C,
+	handler: CommandHandler<C>,
+	opts?: { maxBodyBytes?: number; after?: AfterCommit<ResultOf<C>> }
+): RequestHandler {
 	return (event) =>
-		respond(contract.name, async () =>
-			executeCommand(contract, handler, await readJsonBody(event.request, opts?.maxBodyBytes), {
+		respond(contract.name, async () => {
+			const result = await executeCommand(contract, handler, await readJsonBody(event.request, opts?.maxBodyBytes), {
 				db: getDb(),
 				actor: event.locals.actor,
 				idempotencyKey: event.request.headers.get('idempotency-key') ?? undefined
-			})
-		);
+			});
+			runAfterCommit(contract.name, result, opts?.after);
+			return result;
+		});
 }
 
 export function staffCommandNoTx<C extends CommandContract>(contract: C, handler: NonTxCommandHandler<C>): RequestHandler {
@@ -123,17 +145,23 @@ export function publicFile<C extends QueryContract<z.ZodType, { contentType: str
 	};
 }
 
-export function publicCommand<C extends CommandContract>(contract: C, handler: PublicCommandHandler<C>, opts: PublicOptions): RequestHandler {
+export function publicCommand<C extends CommandContract>(
+	contract: C,
+	handler: PublicCommandHandler<C>,
+	opts: PublicOptions & { after?: AfterCommit<ResultOf<C>> }
+): RequestHandler {
 	return (event) =>
 		respond(
 			contract.name,
 			async () => {
 				guardRate(event, contract.name, opts.rate.limit, opts.rate.windowMs);
-				return executePublicCommand(contract, handler, await readJsonBody(event.request), {
+				const result = await executePublicCommand(contract, handler, await readJsonBody(event.request), {
 					db: getDb(),
 					clientKey: event.getClientAddress(),
 					account: event.locals?.guestAccount
 				});
+				runAfterCommit(contract.name, result, opts.after);
+				return result;
 			},
 			201
 		);

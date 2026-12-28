@@ -39,7 +39,8 @@ One app — no monorepo, no separate API server, no Prisma, no Supabase, no Reac
 | `src/lib/features/<module>/<slice>/handler.server.ts` | Use case: `CommandHandler<typeof X>` · `QueryHandler` · `PublicCommandHandler` · `PublicQueryHandler` · `NonTxCommandHandler` (network I/O only) |
 | `src/lib/features/<module>/<slice>/*.svelte` | Slice UI. Mutations via `createAction(Contract, { invalidates })` + `<ErrorNote error={action.error} />` |
 | `src/lib/features/<module>/*.ts`, `<module>/ui/` | Module-level shared code (only for slices of the same module) |
-| `src/routes/api/**/+server.ts` | One-line adapters: `staffCommand` · `staffQuery` · `staffCommandNoTx` · `publicCommand` · `publicQuery` · `publicFile` (public query served as bytes) (from `$lib/server/cqrs/endpoint`) |
+| `src/routes/api/**/+server.ts` | One-line adapters: `staffCommand` · `staffQuery` · `staffCommandNoTx` · `publicCommand` · `publicQuery` · `publicFile` (public query served as bytes) (from `$lib/server/cqrs/endpoint`). `staffCommand` / `publicCommand` take an `after(result)` hook: runs after commit, not awaited, skipped for replayed results, failures only logged |
+| `src/lib/server/notifications/` | Post-commit guest and staff mail (`booking-mail.ts`). Called only from route adapters, never from handlers or `server/domain` |
 | `src/routes/(app)/**/+page.ts` / `+layout.ts` | Loads: `askOrThrow(Query, params, fetch)` + `depends('app:<key>')`. Never import server code |
 | `src/routes/book/**` | Public booking engine (no session) |
 | `src/lib/shared/cqrs/` | `contract.ts`, `client.ts` (`send` / `ask` / `askOrThrow`), `schemas.ts` (`isoDate`, `id`, `cents`, `guestInput`, `party`, `likePattern`, …) |

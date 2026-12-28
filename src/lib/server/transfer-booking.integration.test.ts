@@ -51,6 +51,8 @@ import { GetDailyOps } from '$lib/features/front-desk/get-daily-ops/contract';
 import { getDailyOps } from '$lib/features/front-desk/get-daily-ops/handler.server';
 import { CheckIn } from '$lib/features/front-desk/check-in/contract';
 import { makeCheckIn } from '$lib/features/front-desk/check-in/handler.server';
+import { GetPendingPayments } from '$lib/features/front-desk/get-pending-payments/contract';
+import { getPendingPayments } from '$lib/features/front-desk/get-pending-payments/handler.server';
 import { MarkNoShow } from '$lib/features/reservations/mark-no-show/contract';
 import { markNoShowHandler } from '$lib/features/reservations/mark-no-show/handler.server';
 import { ModifyReservation } from '$lib/features/reservations/modify-reservation/contract';
@@ -176,6 +178,7 @@ const confirm = (f: Fixture, reservationId: string, over: Record<string, unknown
 const reject = (f: Fixture, reservationId: string, actor: Actor = f.admin) =>
 	executeCommand(RejectTransfer, rejectTransfer, { reservationId }, ctx(f, actor));
 
+const pendingPayments = (f: Fixture, actor: Actor = f.admin) => executeQuery(GetPendingPayments, getPendingPayments, {}, ctx(f, actor));
 const search = (f: Fixture) =>
 	executePublicQuery(SearchAvailability, searchAvailability, { property: f.slug, checkIn: DATE, checkOut: addDays(DATE, 2) }, { db, now: NOW });
 const confirmation = (f: Fixture, bookingCode: string) =>
@@ -687,6 +690,46 @@ describe.skipIf(!TEST_DB_URL)('transfer booking (integration)', () => {
 			const after = await executeQuery(GetDailyOps, getDailyOps, {}, ctx(f));
 			expect(after.awaitingPayment.map((r) => r.bookingCode)).toEqual([second.booking.confirmationCode]);
 			expect(after.arrivals).toHaveLength(2);
+		});
+
+		it('pending payments counts a two-room booking once and drops it once confirmed', async () => {
+			const f = await hotel();
+			expect(await pendingPayments(f)).toEqual({ count: 0, latestBookedAt: null });
+			const p = await pending(f, { types: [0, 0] });
+			expect(p.rooms).toHaveLength(2);
+			expect(await pendingPayments(f)).toEqual({ count: 1, latestBookedAt: p.booking.createdAt.toISOString() });
+			await confirm(f, p.id);
+			expect(await pendingPayments(f)).toEqual({ count: 0, latestBookedAt: null });
+		});
+
+		it('pending payments reports the newest booking time and drops rejected bookings', async () => {
+			const f = await hotel();
+			const first = await pending(f);
+			const second = await pending(f);
+			expect(await pendingPayments(f)).toEqual({ count: 2, latestBookedAt: second.booking.createdAt.toISOString() });
+			await reject(f, second.id);
+			expect(await pendingPayments(f)).toEqual({ count: 1, latestBookedAt: first.booking.createdAt.toISOString() });
+			await reject(f, first.id);
+			expect(await pendingPayments(f)).toEqual({ count: 0, latestBookedAt: null });
+		});
+
+		it('pending payments ignores pay-at-hotel bookings and other properties', async () => {
+			const f = await hotel();
+			const other = await hotel();
+			await submit(f, { over: { paymentChoice: 'PAY_AT_HOTEL' } });
+			expect(await pendingPayments(f)).toEqual({ count: 0, latestBookedAt: null });
+			await pending(f);
+			expect(await pendingPayments(other)).toEqual({ count: 0, latestBookedAt: null });
+			expect((await pendingPayments(f)).count).toBe(1);
+		});
+
+		it('pending payments is open to front desk and forbidden to POS', async () => {
+			const f = await hotel();
+			await pending(f);
+			const desk = await addStaff(db, f, { role: 'FRONT_DESK' });
+			const pos = await addStaff(db, f, { role: 'POS' });
+			expect((await pendingPayments(f, desk)).count).toBe(1);
+			expect(await code(pendingPayments(f, pos))).toBe('FORBIDDEN');
 		});
 
 		it('tape chart shows a PENDING stay in the unallocated lane', async () => {
