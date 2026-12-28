@@ -59,10 +59,10 @@
 
 <svelte:element this={titleTag} id="login-title" class="text-2xl font-semibold">{registering ? 'Create your account' : 'Welcome back!'}</svelte:element>
 
-<!-- Both forms side by side; the hidden one is inert. -->
+<!-- Both forms side by side; the hidden one is inert. They slide, or with reduced motion swap at once and fade in. -->
 <div class="-mx-1 mt-4 overflow-clip transition-[height] duration-300 motion-reduce:transition-none" style:height={(registering ? registerHeight : loginHeight) ? `${registering ? registerHeight : loginHeight}px` : 'auto'}>
 	<div class="flex items-start transition-transform duration-300 motion-reduce:transition-none {registering ? '-translate-x-full' : ''}">
-		<div class="w-full shrink-0 p-1" bind:offsetHeight={loginHeight} inert={registering}>
+		<div class="w-full shrink-0 p-1 motion-reduce:transition-opacity motion-reduce:duration-300 {registering ? 'motion-reduce:opacity-0' : ''}" bind:offsetHeight={loginHeight} inert={registering}>
 			<form method="POST" action={appPath(`/book/${slug}/account?/login`)} use:enhance={submit} class="space-y-3">
 				<input type="hidden" name="next" value={next ?? ''} />
 				{#if message && !registering}<p role="alert" class="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-800">{message}</p>{/if}
@@ -82,7 +82,7 @@
 			</div>
 		</div>
 
-		<div class="w-full shrink-0 p-1" bind:offsetHeight={registerHeight} inert={!registering}>
+		<div class="w-full shrink-0 p-1 motion-reduce:transition-opacity motion-reduce:duration-300 {!registering ? 'motion-reduce:opacity-0' : ''}" bind:offsetHeight={registerHeight} inert={!registering}>
 			<form method="POST" action={appPath(`/book/${slug}/account?/signup`)} use:enhance={submit} class="space-y-3">
 				<input type="hidden" name="next" value={next ?? ''} />
 				{#if message && registering}<p role="alert" class="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-800">{message}</p>{/if}
