@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { signBody, verifySignature } from './hmac';
 import { isPrivateAddress } from './safe-url';
-import { rateLimit } from './rate-limit';
+import {
+	clearLoginAttempts,
+	LOCKOUT_ATTEMPTS,
+	LOCKOUT_MS,
+	rateLimit,
+	takeLoginAttempt
+} from './rate-limit';
 import { hashPassword, verifyPassword } from '../auth/password';
 
 describe('security primitives', () => {
@@ -26,6 +32,29 @@ describe('security primitives', () => {
 		const key = `t-${Math.random()}`;
 		expect([1, 2, 3].map(() => rateLimit(key, 2, 1000, 0))).toEqual([true, true, false]);
 		expect(rateLimit(key, 2, 1000, 2000)).toBe(true);
+	});
+
+	it('locks a key for 15 minutes from the 10th login attempt', () => {
+		const key = `l-${Math.random()}`;
+		const tenth = 60_000;
+		const first = Array.from({ length: LOCKOUT_ATTEMPTS - 1 }, () => takeLoginAttempt(key, 0));
+		expect([...first, takeLoginAttempt(key, tenth)]).toEqual(Array(10).fill(true));
+		expect(takeLoginAttempt(key, tenth)).toBe(false);
+		// refused attempts do not extend the lock
+		expect(takeLoginAttempt(key, tenth + LOCKOUT_MS - 1000)).toBe(false);
+		expect(takeLoginAttempt(key, tenth + LOCKOUT_MS)).toBe(true);
+	});
+
+	it('clears the login count for one key only', () => {
+		const a = `a-${Math.random()}`;
+		const b = `b-${Math.random()}`;
+		for (let i = 0; i < LOCKOUT_ATTEMPTS; i++) {
+			takeLoginAttempt(a, 0);
+			takeLoginAttempt(b, 0);
+		}
+		clearLoginAttempts(a);
+		expect(takeLoginAttempt(a, 0)).toBe(true);
+		expect(takeLoginAttempt(b, 0)).toBe(false);
 	});
 
 	it('hashes passwords with scrypt and verifies', async () => {

@@ -3,14 +3,14 @@ import { and, eq, gt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { propertySlug, shortText, staffEmail } from '$lib/shared/cqrs/schemas';
 import { PASSWORD_MAX_LENGTH } from '$lib/shared/domain/staff';
-import { conflict, invalid } from '../cqrs/errors';
+import { conflict, DomainError, invalid } from '../cqrs/errors';
 import { parseInput } from '../cqrs/execute';
 import type { DB, Tx } from '../db/client';
 import { PG, pgErrorCode } from '../db/pg-errors';
 import { guestAccount, guestSession, guestToken, property } from '../db/schema';
 import { loadPropertyBySlug } from '../domain/property';
 import type { GuestMail } from '../mail';
-import { rateLimit } from '../security/rate-limit';
+import { clearLoginAttempts, LOCKOUT_MESSAGE, rateLimit, takeLoginAttempt } from '../security/rate-limit';
 import { createGuestSession } from './guest-session';
 import { hashPassword, verifyPassword } from './password';
 import { hashToken, newToken } from './session';
@@ -42,6 +42,9 @@ const badCurrent = () => invalid('Your current password is not correct.');
 const emailTaken = () => conflict('Another account already uses this email.');
 const badLogin = () => invalid('Invalid email or password.');
 const badLink = () => invalid('This link is invalid or has expired');
+const lockedOut = () => new DomainError('RATE_LIMITED', LOCKOUT_MESSAGE);
+/** One counter for every place a signed-in guest re-enters the password. */
+const passwordKey = (accountId: string) => `guest-password:${accountId}`;
 
 // Used to equalise timing when the email is unknown.
 const dummyHash = hashPassword('timing-equaliser-not-a-real-password');
@@ -77,9 +80,12 @@ export async function loginGuest(
 		.from(guestAccount)
 		.where(and(eq(guestAccount.propertyId, p.id), eq(guestAccount.email, input.email)))
 		.limit(1);
+	// Keyed by email whether or not it exists, so a lock reveals nothing.
+	const attemptKey = `guest:${p.id}:${input.email}`;
+	if (!takeLoginAttempt(attemptKey)) throw lockedOut();
 	const ok = await verifyPassword(input.password, account?.passwordHash ?? (await dummyHash));
 	if (!account || !ok) throw badLogin();
-	return db.transaction(async (tx) => {
+	const session = await db.transaction(async (tx) => {
 		// A reset may have committed since the check; the share lock makes a later one wait, then delete this session.
 		const [current] = await tx
 			.select({ passwordHash: guestAccount.passwordHash })
@@ -89,6 +95,8 @@ export async function loginGuest(
 		if (current?.passwordHash !== account.passwordHash) throw badLogin();
 		return { token: await createGuestSession(tx, account.id, now) };
 	});
+	clearLoginAttempts(attemptKey);
+	return session;
 }
 
 /** Three mails per account per hour, both purposes together. Check before touching tokens, so the last link stays valid. */
@@ -194,6 +202,11 @@ async function storedHash(db: DB, accountId: string) {
 	return row;
 }
 
+/** Call before verifying; clear the counter only after the change succeeds. */
+function takePasswordAttempt(accountId: string): void {
+	if (!takeLoginAttempt(passwordKey(accountId))) throw lockedOut();
+}
+
 /** Changing the email changes the login, so it needs the password, drops mailed links and must be confirmed again. */
 export async function updateProfile(
 	db: DB,
@@ -203,7 +216,10 @@ export async function updateProfile(
 	const { currentPassword, ...input } = parseInput(profileInput, raw);
 	const before = await storedHash(db, accountId);
 	const emailChanged = input.email !== before.email;
-	if (emailChanged && !(await verifyPassword(currentPassword, before.passwordHash))) throw badCurrent();
+	if (emailChanged) {
+		takePasswordAttempt(accountId);
+		if (!(await verifyPassword(currentPassword, before.passwordHash))) throw badCurrent();
+	}
 	try {
 		await db.transaction(async (tx) => {
 			// Tokens before the account row, the same order as resetPassword.
@@ -220,6 +236,7 @@ export async function updateProfile(
 		if (pgErrorCode(e) === PG.UNIQUE_VIOLATION) throw emailTaken();
 		throw e;
 	}
+	if (emailChanged) clearLoginAttempts(passwordKey(accountId));
 	return { emailChanged };
 }
 
@@ -232,6 +249,7 @@ export async function changePassword(
 ): Promise<void> {
 	const input = parseInput(passwordInput, raw);
 	const before = await storedHash(db, accountId);
+	takePasswordAttempt(accountId);
 	if (!(await verifyPassword(input.currentPassword, before.passwordHash))) throw badCurrent();
 	const passwordHash = await hashPassword(input.newPassword);
 	await db.transaction(async (tx) => {
@@ -244,4 +262,5 @@ export async function changePassword(
 		if (!updated) throw badCurrent();
 		await tx.delete(guestSession).where(and(eq(guestSession.accountId, accountId), ne(guestSession.id, hashToken(token))));
 	});
+	clearLoginAttempts(passwordKey(accountId));
 }

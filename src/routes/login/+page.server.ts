@@ -5,7 +5,7 @@ import { getDb } from '$lib/server/db';
 import { staffUser } from '$lib/server/db/schema';
 import { hashPassword, verifyPassword } from '$lib/server/auth/password';
 import { createSession, revokeSession, SESSION_COOKIE, SESSION_TTL_MS } from '$lib/server/auth/session';
-import { rateLimit } from '$lib/server/security/rate-limit';
+import { clearLoginAttempts, LOCKOUT_MESSAGE, rateLimit, takeLoginAttempt } from '$lib/server/security/rate-limit';
 import { recordAuthEvent } from '$lib/server/audit/record';
 import { appBase, appPath } from '$lib/shared/paths';
 import { cookiePath } from '$lib/shared/domain/base-path';
@@ -29,6 +29,12 @@ export const actions: Actions = {
 
 		const db = getDb();
 		const [user] = await db.select().from(staffUser).where(eq(staffUser.email, email)).limit(1);
+		// Keyed by email whether or not it exists, so a lock reveals nothing.
+		const attemptKey = `staff:${email}`;
+		if (!takeLoginAttempt(attemptKey)) {
+			await recordAuthEvent(db, { command: 'auth.loginFailed', actor: null, propertyId: user?.propertyId ?? null, email });
+			return fail(429, { email, message: LOCKOUT_MESSAGE });
+		}
 		const ok = await verifyPassword(password, user?.passwordHash ?? (await dummyHash));
 		if (!user || !ok || !user.active) {
 			await recordAuthEvent(db, { command: 'auth.loginFailed', actor: null, propertyId: user?.propertyId ?? null, email });
@@ -46,6 +52,7 @@ export const actions: Actions = {
 			await recordAuthEvent(db, { command: 'auth.loginFailed', actor: null, propertyId: user.propertyId, email });
 			return fail(400, { email, message: 'Invalid email or password.' });
 		}
+		clearLoginAttempts(attemptKey);
 		await recordAuthEvent(db, {
 			command: 'auth.login',
 			actor: { userId: user.id, propertyId: user.propertyId, role: user.role, name: user.name, email: user.email },
