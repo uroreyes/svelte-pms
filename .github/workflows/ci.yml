@@ -1,0 +1,68 @@
+# Checks every push and every pull request to main. No repository secrets, no deploy.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: pms
+          POSTGRES_PASSWORD: ci-throwaway-password
+          POSTGRES_DB: pms_test
+        ports:
+          - 5432:5432
+        # -h: the image's temporary init server listens on the socket only, so wait for TCP.
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U pms -d pms_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      # Unset = integration tests silently skip.
+      TEST_DATABASE_URL: postgres://pms:ci-throwaway-password@localhost:5432/pms_test
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: npm run check
+      - name: Migrate test database
+        run: DATABASE_URL="$TEST_DATABASE_URL" npx drizzle-kit migrate
+      - name: Test
+        run: npm test
+      - name: Build app
+        run: npm run build
+      - name: Build tools
+        run: npm run build:tools
+
+  images:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Build app image
+        run: docker build -f docker/app/Dockerfile .
+      - name: Build migrate image
+        run: docker build -f docker/migrate/Dockerfile .
+      - name: Build nginx image
+        run: docker build docker/nginx
