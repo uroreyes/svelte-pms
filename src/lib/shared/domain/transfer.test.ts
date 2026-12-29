@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeReference, paymentQrPath, transferInstructions } from './transfer';
+import { bankDetailRows, normalizeReference, paymentQrPath, transferInstructions } from './transfer';
 
 const QR_GCASH = { id: 'qr-gcash', channel: 'GCASH' as const };
 const QR_BANK = { id: 'qr-bank', channel: 'BANK' as const };
@@ -76,5 +76,19 @@ describe('paymentQrPath', () => {
 		expect(paymentQrPath('grand-hotel', 'abc-123')).toBe(
 			'/api/public/payment-qr?property=grand-hotel&id=abc-123'
 		);
+	});
+});
+
+describe('bankDetailRows', () => {
+	it('splits "Label: value" lines and keeps other lines whole', () => {
+		expect(bankDetailRows('Bank: BDO\r\n\n Account number: 0012 3456 \nSavings account')).toEqual([
+			{ label: 'Bank', value: 'BDO' },
+			{ label: 'Account number', value: '0012 3456' },
+			{ label: null, value: 'Savings account' }
+		]);
+	});
+
+	it('does not split on a colon without a following space', () => {
+		expect(bankDetailRows('Open 09:00')).toEqual([{ label: null, value: 'Open 09:00' }]);
 	});
 });

@@ -83,27 +83,24 @@
 							{@const nights = diffDays(b.checkIn, b.checkOut)}
 							<li class="card overflow-hidden sm:flex">
 								{#if image}<img src={image} alt={b.rooms[0]?.roomTypeName ?? ''} loading="lazy" class="h-40 w-full object-cover sm:h-auto sm:w-56 sm:shrink-0" />{/if}
-								<div class="min-w-0 flex-1 space-y-4 p-5">
-									<ul class="space-y-1">
-										{#each b.rooms as room, i (i)}
-											<li class="flex items-center justify-between gap-3"><h3 class="min-w-0 text-lg break-words">{room.roomTypeName}</h3><StatusBadge status={room.status} label={room.status === 'PENDING' ? 'AWAITING PAYMENT' : undefined} /></li>
-										{/each}
-									</ul>
-									<dl class="flex flex-wrap gap-x-10 gap-y-3">
-										<div><dt class="text-slate-500">Check-in</dt><dd class="text-base font-semibold">{formatDate(b.checkIn)}</dd></div>
-										<div><dt class="text-slate-500">Check-out</dt><dd class="text-base font-semibold">{formatDate(b.checkOut)}</dd></div>
-										<div><dt class="text-slate-500">Stay</dt><dd class="text-base">{nights} night{nights === 1 ? '' : 's'}</dd></div>
-									</dl>
-									<div class="flex flex-wrap items-baseline justify-between gap-3 border-t border-slate-200 pt-3">
-										<p class="text-slate-600">Booking code <span class="font-mono font-semibold text-slate-900">{b.confirmationCode}</span></p>
-										<p class="text-slate-600">Total <span class="text-xl font-semibold text-slate-900">{formatMoney(b.totalCents, currency)}</span></p>
+								<div class="flex min-w-0 flex-1 flex-col">
+									<div class="space-y-4 p-5">
+										<div>
+											<h2 class="text-xl sm:text-2xl"><span class="whitespace-nowrap">{formatDate(b.checkIn)}</span> to <span class="whitespace-nowrap">{formatDate(b.checkOut)}</span></h2>
+											<p class="text-slate-600">{nights} night{nights === 1 ? '' : 's'}, booking code <span class="font-mono font-semibold text-slate-900">{b.confirmationCode}</span></p>
+										</div>
+										<ul class="divide-y divide-slate-100">
+											{#each b.rooms as room, i (i)}
+												<li class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2"><h3 class="min-w-0 text-lg break-words">{room.roomTypeName}</h3><StatusBadge status={room.status} label={room.status === 'PENDING' ? 'AWAITING PAYMENT' : undefined} /></li>
+											{/each}
+										</ul>
 									</div>
-									{#if b.rooms.some((room) => room.status === 'PENDING')}
-										<p class="flex flex-wrap items-center gap-x-2 text-amber-800">
-											<span class="font-semibold">Awaiting payment confirmation</span>
-											<a class="underline" href={appPath(`/book/${data.slug}/confirmation?code=${encodeURIComponent(b.confirmationCode)}`)}>Payment instructions</a>
-										</p>
-									{/if}
+									<div class="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-3">
+										<p class="text-slate-600">Total <span class="text-xl font-semibold text-slate-900 tabular-nums">{formatMoney(b.totalCents, currency)}</span></p>
+										{#if b.rooms.some((room) => room.status === 'PENDING')}
+											<a class="btn-primary" href={appPath(`/book/${data.slug}/confirmation?code=${encodeURIComponent(b.confirmationCode)}`)}>Payment instructions</a>
+										{/if}
+									</div>
 								</div>
 							</li>
 						{/each}
@@ -119,33 +116,29 @@
 	</main>
 {:else}
 	{@const photo = data.hotel.photos[1] ?? data.hotel.photos[0]}
-	<main class="grid min-h-[calc(100dvh-3rem)] lg:grid-cols-2">
-		<div class="flex flex-col justify-center p-4 py-8 sm:p-8">
-			<div class="mx-auto w-full max-w-sm space-y-4">
-				<p class="font-semibold text-brand-700">{data.hotel.property.name}</p>
-				{#if data.next}<p class="text-sm text-slate-600">Log in to finish your booking.</p>{/if}
+	<main class={['grid min-h-[calc(100dvh-3rem)]', photo ? 'lg:grid-cols-2' : 'bg-slate-50']}>
+		<div class="flex flex-col items-center justify-center px-4 py-10 sm:px-8">
+			<div class="w-full max-w-md space-y-5">
+				<div class="text-center">
+					<p class="font-semibold text-brand-700">{data.hotel.property.name}</p>
+					{#if data.hotel.property.address}<p class="text-sm text-slate-600">{data.hotel.property.address}</p>{/if}
+				</div>
+				{#if data.next}<p class="text-center text-sm text-slate-600">Log in to finish your booking.</p>{/if}
 				<HeldCountdown slug={data.slug} />
-				<AuthPanels slug={data.slug} mailEnabled={data.mailEnabled} titleTag="h1" next={data.next} />
+				<div class="card p-5 sm:p-8">
+					<AuthPanels slug={data.slug} mailEnabled={data.mailEnabled} titleTag="h1" next={data.next} />
+				</div>
+				<div class="space-y-2 text-center text-sm text-slate-600">
+					<p>An account keeps your bookings in one place and fills in your details at checkout.</p>
+					<p>Booked without one? <a class="inline-block py-2 font-semibold text-brand-700 hover:underline" href={appPath(`/book/${data.slug}/confirmation`)}>Find my booking</a></p>
+				</div>
 			</div>
 		</div>
 
-		<!-- shortcut: static sample promo, shown to real guests; replace or remove before launch (make it editable in Setup if it changes often). -->
-		<aside aria-label="Sample promotion" class="relative isolate flex min-h-96 flex-col justify-end overflow-hidden bg-brand-700 p-6 text-white sm:p-10 lg:order-first">
-			{#if photo}
-				<img src={appPath(photoPath(data.slug, photo.id))} alt={photo.alt || data.hotel.property.name} class="absolute inset-0 -z-20 h-full w-full object-cover" />
-				<div class="absolute inset-0 -z-10 bg-gradient-to-t from-slate-950/90 via-slate-950/60 to-slate-950/10"></div>
-			{/if}
-			<div class="max-w-md space-y-3">
-				<p class="inline-block rounded-sm border border-white/60 px-2 py-0.5 text-xs">Sample promo · not an active offer</p>
-				<h2 class="text-3xl leading-tight text-balance sm:text-4xl">Stay three nights by the harbor, breakfast on us</h2>
-				<p>A slower morning, included with longer stays at {data.hotel.property.name}.</p>
-				<a class="inline-flex min-h-11 items-center rounded-sm bg-white px-5 text-sm font-semibold text-brand-700 hover:bg-brand-50" href={appPath(`/book/${data.slug}#rooms`)}>See rooms</a>
-				<ul class="space-y-1 border-t border-white/30 pt-3 text-sm">
-					<li>Your bookings in one place</li>
-					<li>Checkout with your name and email filled in</li>
-					<li>Rooms held while you finish</li>
-				</ul>
+		{#if photo}
+			<div class="relative hidden lg:order-first lg:block">
+				<img src={appPath(photoPath(data.slug, photo.id))} alt={photo.alt || data.hotel.property.name} class="absolute inset-0 h-full w-full object-cover" />
 			</div>
-		</aside>
+		{/if}
 	</main>
 {/if}

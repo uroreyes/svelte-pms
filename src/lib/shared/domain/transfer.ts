@@ -52,3 +52,21 @@ export function normalizeReference(raw: string): string {
 export function paymentQrPath(slug: string, id: string): string {
 	return `/api/public/payment-qr?property=${encodeURIComponent(slug)}&id=${encodeURIComponent(id)}`;
 }
+
+/** One line of the bank account text; `label` is null when the line is not "Label: value". */
+export interface DetailRow {
+	label: string | null;
+	value: string;
+}
+
+/** Splits hotel-entered bank text into rows so each value can be read and copied on its own. */
+export function bankDetailRows(details: string): DetailRow[] {
+	return details
+		.split('\n')
+		.map((line) => line.trim())
+		.filter((line) => line !== '')
+		.map((line) => {
+			const match = /^([^:]{1,40}):\s+(.+)$/.exec(line);
+			return match ? { label: match[1]!.trim(), value: match[2]! } : { label: null, value: line };
+		});
+}

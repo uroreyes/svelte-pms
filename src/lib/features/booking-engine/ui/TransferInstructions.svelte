@@ -3,7 +3,8 @@
 	import { appPath } from '$lib/shared/paths';
 	import { formatMoney } from '$lib/shared/domain/money';
 	import { TRANSFER_CHANNEL_LABEL, type TransferChannel } from '$lib/shared/domain/enums';
-	import { paymentQrPath } from '$lib/shared/domain/transfer';
+	import { bankDetailRows, paymentQrPath } from '$lib/shared/domain/transfer';
+	import CopyButton from './CopyButton.svelte';
 
 	let {
 		slug,
@@ -30,6 +31,7 @@
 
 	const label = $derived(TRANSFER_CHANNEL_LABEL[channel]);
 	const qrSrc = $derived(qrId ? appPath(paymentQrPath(slug, qrId)) : null);
+	const rows = $derived(details ? bankDetailRows(details) : []);
 	const mailto = $derived(
 		bookingCode
 			? `mailto:${email}?subject=${encodeURIComponent(`Payment for booking ${bookingCode}`)}`
@@ -37,45 +39,60 @@
 	);
 </script>
 
-<section class="card space-y-4 p-5 text-sm" aria-labelledby="transfer-heading-{channel.toLowerCase()}">
-	<div>
+<section class="card @container text-sm" aria-labelledby="transfer-heading-{channel.toLowerCase()}">
+	<div class="space-y-4 rounded-t-[inherit] bg-brand-700 p-5 text-white @xl:p-6">
 		<h2 id="transfer-heading-{channel.toLowerCase()}" class="text-lg font-semibold">Pay by {label}</h2>
-		<p class="mt-1 break-words">
-			Amount: <strong class="tabular-nums">{formatMoney(depositCents, currency)}</strong>
-			<span class="text-slate-600">for the whole booking</span>
+		<p class="break-words">
+			<span class="block text-brand-100">Send exactly, for the whole booking</span>
+			<strong class="block text-4xl font-semibold tabular-nums @xl:text-5xl">{formatMoney(depositCents, currency)}</strong>
 		</p>
+		{#if !bookingCode}
+			<p class="text-brand-100">Press Place booking first so your room is reserved, then pay.</p>
+		{/if}
 	</div>
 
-	{#if qrSrc}
-		<div class="space-y-2">
-			<img src={qrSrc} alt="{label} QR code" class="mx-auto w-full max-w-xs rounded-lg border border-slate-200 bg-white" />
-			<p class="text-center">
-				<a href={qrSrc} download class="underline">Save QR image</a>
-			</p>
+	<div class={['grid gap-6 p-5 @xl:p-6', qrSrc && '@xl:grid-cols-[14rem_minmax(0,1fr)]']}>
+		{#if qrSrc}
+			<div class="mx-auto w-full max-w-60 space-y-3 self-start">
+				<img src={qrSrc} alt="{label} QR code" class="w-full bg-white" />
+				<a href={qrSrc} download class="btn-secondary min-h-11 w-full">Save QR image</a>
+			</div>
+		{/if}
+
+		<div class="min-w-0 divide-y divide-slate-200 self-start">
+			{#each rows as row, i (i)}
+				<div class="flex items-center justify-between gap-3 py-2.5 first:pt-0">
+					<p class="min-w-0 break-words">
+						{#if row.label}<span class="block text-slate-600">{row.label}</span>{/if}
+						<span class="block text-base font-semibold tabular-nums">{row.value}</span>
+					</p>
+					{#if row.label}<CopyButton value={row.value} what={row.label} />{/if}
+				</div>
+			{/each}
+			{#if bookingCode}
+				<div class="flex items-center justify-between gap-3 py-2.5 first:pt-0">
+					<p class="min-w-0 break-words">
+						<span class="block text-slate-600">Booking code, include it in your email</span>
+						<span class="block font-mono text-base font-semibold tracking-wider">{bookingCode}</span>
+					</p>
+					<CopyButton value={bookingCode} what="booking code" />
+				</div>
+			{/if}
 		</div>
-	{/if}
+	</div>
 
-	{#if details}
-		<pre class="whitespace-pre-line break-words rounded-lg bg-slate-50 p-3 font-sans">{details}</pre>
-	{/if}
-
-	<div class="space-y-2 break-words">
-		{#if email}
-			<p>
-				After a successful transfer, email your payment details, including the transaction code (reference number), to
-				<a href={mailto} class="break-all underline">{email}</a>. Your booking is not confirmed until our front desk checks the payment.
-			</p>
-		{:else}
-			<p>
-				After a successful transfer, contact the front desk with your transaction code. Your booking is not confirmed until our front
-				desk checks the payment.
-			</p>
-		{/if}
-
-		{#if bookingCode}
-			<p>Include booking code <strong class="break-all">{bookingCode}</strong>.</p>
-		{:else}
-			<p class="text-slate-600">Press Place booking first so your room is reserved, then pay.</p>
-		{/if}
+	<div class="space-y-3 border-t border-slate-200 p-5 break-words @xl:p-6">
+		<h3 class="text-base font-semibold">After you transfer</h3>
+		<ol class="list-decimal space-y-2 pl-5 marker:text-slate-500">
+			{#if email}
+				<li>
+					Email your payment details, including the transaction code (reference number), to
+					<a href={mailto} class="text-brand-700 underline">{email}</a>.
+				</li>
+			{:else}
+				<li>Contact the front desk with your transaction code.</li>
+			{/if}
+			<li>Our front desk checks the payment. Your booking is not confirmed until then.</li>
+		</ol>
 	</div>
 </section>
