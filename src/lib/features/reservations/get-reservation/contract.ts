@@ -27,7 +27,8 @@ export interface ReservationDetailView {
 		depositCents: number | null;
 		depositReference: string | null;
 		roomType: { id: string; name: string };
-		ratePlan: { id: string | null; name: string; refundable: boolean; breakfastIncluded: boolean };
+		/** The booked plan. It can belong to another room type (after a room move) or be disabled. */
+		ratePlan: { id: string | null; name: string; refundable: boolean; breakfastIncluded: boolean } & ExtraTerms;
 		booking: { code: string; rooms: { id: string; confirmationCode: string; roomTypeName: string; status: ReservationStatus }[] } | null;
 		/** Set for every online booking, single-room included. */
 		webBooking: {

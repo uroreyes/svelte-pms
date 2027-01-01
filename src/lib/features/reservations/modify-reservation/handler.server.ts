@@ -3,7 +3,7 @@ import { nightsOf } from '$lib/shared/domain/dates';
 import { quoteStay, type NightRate } from '$lib/shared/domain/money';
 import { occupancyProblem } from '$lib/shared/domain/occupancy';
 import { evaluatePlan, planNight, type NightPrice, type Party, type PlanTerms } from '$lib/shared/domain/pricing';
-import { loadPlanDays, NO_DAYS, resolvePlan } from '$lib/server/domain/rate-plans';
+import { bookedPlan, loadPlanDays, NO_DAYS, resolvePlan } from '$lib/server/domain/rate-plans';
 import { loadTaxRules } from '$lib/server/domain/taxes';
 import { reservation, reservationNight, roomType } from '$lib/server/db/schema';
 import type { CommandHandler } from '$lib/server/cqrs/execute';
@@ -46,7 +46,16 @@ export const modifyReservation: CommandHandler<typeof ModifyReservation> = async
 		children: input.children ?? res.children
 	};
 	const typeChanged = next.roomTypeId !== res.roomTypeId;
-	const plan = await resolvePlan(db, actor.propertyId, next.roomTypeId, input.ratePlanId ?? (typeChanged ? null : res.ratePlanId));
+	const [type] = await db
+		.select()
+		.from(roomType)
+		.where(and(eq(roomType.id, next.roomTypeId), eq(roomType.propertyId, actor.propertyId)));
+	if (!type) throw notFound('Room type');
+	// A kept plan is not checked again: after a room move it belongs to another type, or it was disabled since.
+	// Before arrival, a booking without a plan takes the default one.
+	const requestedPlanId = input.ratePlanId ?? (typeChanged ? null : res.ratePlanId);
+	const keepsPlan = !typeChanged && requestedPlanId === res.ratePlanId && (requestedPlanId !== null || res.status === 'CHECKED_IN');
+	const plan = keepsPlan ? await bookedPlan(db, actor.propertyId, type, res.ratePlanId) : await resolvePlan(db, actor.propertyId, type.id, requestedPlanId);
 	const planChanged = (plan.id ?? null) !== (res.ratePlanId ?? null);
 	const partyChanged = next.adults !== res.adults || next.children !== res.children;
 	const arrivalChanged = next.checkIn !== res.checkIn;
@@ -67,11 +76,6 @@ export const modifyReservation: CommandHandler<typeof ModifyReservation> = async
 	const newNights = validateStay(next.checkIn, next.checkOut);
 	const oldNights = nightsOf(res.checkIn, res.checkOut);
 
-	const [type] = await db
-		.select()
-		.from(roomType)
-		.where(and(eq(roomType.id, next.roomTypeId), eq(roomType.propertyId, actor.propertyId)));
-	if (!type) throw notFound('Room type');
 	const party: Party = { adults: next.adults, children: next.children };
 	// A date, plan or re-price change of a booking made before the limit was lowered still passes.
 	const problem = typeChanged || partyChanged ? occupancyProblem(type, party) : null;
@@ -87,7 +91,8 @@ export const modifyReservation: CommandHandler<typeof ModifyReservation> = async
 		await lockAssignableUnit(db, { ...res, ...next }, roomUnitId);
 	}
 
-	const planDays = (await loadPlanDays(db, [plan.id], next.checkIn, next.checkOut)).get(plan.id ?? '') ?? NO_DAYS;
+	// Date prices and closures of a plan are about its own room type; after a room move they no longer apply.
+	const planDays = plan.roomTypeId === type.id ? ((await loadPlanDays(db, [plan.id], next.checkIn, next.checkOut)).get(plan.id ?? '') ?? NO_DAYS) : NO_DAYS;
 	const addedNights = newNights.filter((d) => !oldNights.includes(d));
 	const planVerdict = evaluatePlan(plan, planDays, typeChanged || planChanged || arrivalChanged ? newNights : addedNights);
 	if (!planVerdict.ok && (planVerdict.reason === 'PLAN_CLOSED' || arrivalChanged || typeChanged || planChanged)) throw conflict(planVerdict.message, { reason: planVerdict.reason });

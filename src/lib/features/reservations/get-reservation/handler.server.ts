@@ -1,8 +1,8 @@
 import { and, asc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
 import { diffDays } from '$lib/shared/domain/dates';
 import { maskIdDocument } from '$lib/shared/domain/id-document';
-import { booking, guest, ratePlan, reservation, reservationNight, roomBlock, roomType, roomUnit } from '$lib/server/db/schema';
-import { plansForTypes } from '$lib/server/domain/rate-plans';
+import { booking, guest, reservation, reservationNight, roomBlock, roomType, roomUnit } from '$lib/server/db/schema';
+import { bookedPlan, plansForTypes } from '$lib/server/domain/rate-plans';
 import type { QueryHandler } from '$lib/server/cqrs/execute';
 import { notFound } from '$lib/server/cqrs/errors';
 import { businessDate, loadProperty } from '$lib/server/domain/property';
@@ -75,7 +75,7 @@ export const getReservation: QueryHandler<typeof GetReservation> = async ({ rese
 		.where(eq(roomType.propertyId, actor.propertyId))
 		.orderBy(asc(roomType.name));
 	const plans = await plansForTypes(db, actor.propertyId, types);
-	const currentPlan = (plans.get(r.roomTypeId) ?? []).find((pl) => pl.id === r.ratePlanId) ?? (r.ratePlanId ? (await db.select().from(ratePlan).where(eq(ratePlan.id, r.ratePlanId)))[0] : undefined);
+	const currentPlan = await bookedPlan(db, actor.propertyId, types.find((t) => t.id === r.roomTypeId)!, r.ratePlanId);
 	let bookingView: ReservationDetailView['reservation']['booking'] = null;
 	let webBooking: ReservationDetailView['reservation']['webBooking'] = null;
 	if (r.bookingId) {
@@ -157,7 +157,15 @@ export const getReservation: QueryHandler<typeof GetReservation> = async ({ rese
 			depositCents: r.depositCents,
 			depositReference: r.depositReference,
 			roomType: { id: r.roomTypeId, name: row.typeName },
-			ratePlan: { id: r.ratePlanId, name: currentPlan?.name ?? 'Standard rate', refundable: currentPlan?.refundable ?? true, breakfastIncluded: currentPlan?.breakfastIncluded ?? false },
+			ratePlan: {
+				id: currentPlan.id,
+				name: currentPlan.name,
+				refundable: currentPlan.refundable,
+				breakfastIncluded: currentPlan.breakfastIncluded,
+				includedOccupancy: currentPlan.includedOccupancy,
+				extraAdultCents: currentPlan.extraAdultCents,
+				extraChildCents: currentPlan.extraChildCents
+			},
 			booking: bookingView,
 			webBooking,
 			room: unit ? { id: unit.id, roomNumber: unit.roomNumber, housekeepingStatus: unit.housekeepingStatus } : null

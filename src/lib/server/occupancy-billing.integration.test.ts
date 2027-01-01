@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { DB } from './db/client';
-import { folio, folioItem, property, reservation, reservationNight, roomType } from './db/schema';
+import { folio, folioItem, property, ratePlan, ratePlanDaily, reservation, reservationNight, roomType } from './db/schema';
 import { executeCommand, executeQuery } from './cqrs/execute';
 import { DomainError } from './cqrs/errors';
 import { reversedItemIds } from '$lib/shared/domain/folio';
@@ -13,6 +13,8 @@ import { CreateReservation } from '$lib/features/reservations/create-reservation
 import { createFrontDeskReservation } from '$lib/features/reservations/create-reservation/handler.server';
 import { ModifyReservation } from '$lib/features/reservations/modify-reservation/contract';
 import { modifyReservation } from '$lib/features/reservations/modify-reservation/handler.server';
+import { GetReservation } from '$lib/features/reservations/get-reservation/contract';
+import { getReservation } from '$lib/features/reservations/get-reservation/handler.server';
 import { MoveRoom } from '$lib/features/reservations/move-room/contract';
 import { moveRoom } from '$lib/features/reservations/move-room/handler.server';
 import { CheckIn } from '$lib/features/front-desk/check-in/contract';
@@ -61,6 +63,9 @@ interface Options {
 	mode?: 'UPFRONT' | 'NIGHTLY';
 	adults?: number;
 	extraAdultCents?: number;
+	types?: Parameters<typeof makeProperty>[1];
+	/** 'none': booked on a room type without rate plans. */
+	booked?: 'plan' | 'none';
 	/** Runs before the booking is made. */
 	configure?: (f: Fixture) => Promise<unknown>;
 	/** Runs after booking, before check-in. */
@@ -69,15 +74,17 @@ interface Options {
 
 /** Three-night in-house stay: 100.00 a night, 10% tax, sleeps 6, 4 included, +25.00 per adult. */
 async function inHouse(o: Options = {}): Promise<Stay> {
-	const f = await makeProperty(db, [['Std', 10000, 2]], { mode: o.mode ?? 'UPFRONT' });
+	const f = await makeProperty(db, o.types ?? [['Std', 10000, 2]], { mode: o.mode ?? 'UPFRONT' });
 	const typeId = f.types[0]!.id;
 	await db.update(roomType).set({ maxOccupancy: 6, baseOccupancy: 4 }).where(eq(roomType.id, typeId));
-	await executeCommand(
-		UpsertRatePlan,
-		upsertRatePlan,
-		{ roomTypeId: typeId, name: 'Flexible', code: 'FLEX', includedOccupancy: 4, extraAdultCents: o.extraAdultCents ?? 2500, extraChildCents: 1000, isDefault: true },
-		ctx(f)
-	);
+	if (o.booked !== 'none') {
+		await executeCommand(
+			UpsertRatePlan,
+			upsertRatePlan,
+			{ roomTypeId: typeId, name: 'Flexible', code: 'FLEX', includedOccupancy: 4, extraAdultCents: o.extraAdultCents ?? 2500, extraChildCents: 1000, isDefault: true },
+			ctx(f)
+		);
+	}
 	await o.configure?.(f);
 	const r = await executeCommand(CreateReservation, createFrontDeskReservation, { roomTypeId: typeId, checkIn: D1, checkOut: OUT, adults: o.adults ?? 4, guest }, ctx(f));
 	await o.beforeCheckIn?.(r.reservationId);
@@ -276,6 +283,85 @@ describe.skipIf(!TEST_DB_URL)('correcting the bill of in-house guests (integrati
 		expect((await liveRoom(f)).map((i) => i.description)).toEqual(
 			[D1, D2, D3].map((d) => `Room 101 · Night of ${d} · base rate 100.00 + 1 additional adult × 25.00`)
 		);
+	});
+
+	describe('after a move to another room type', () => {
+		/** Moved from Std (100.00) to Suite (200.00); Suite sleeps 5, its plan includes 5 guests and adds 90.00 per adult. */
+		async function moved(opts: { suitePlan?: boolean; booked?: 'plan' | 'none' } = {}) {
+			const f = await inHouse({ booked: opts.booked, types: [['Std', 10000, 2], ['Suite', 20000, 1]] });
+			const suite = f.types[1]!;
+			await db.update(roomType).set({ maxOccupancy: 5, baseOccupancy: 4 }).where(eq(roomType.id, suite.id));
+			if (opts.suitePlan !== false) {
+				await executeCommand(
+					UpsertRatePlan,
+					upsertRatePlan,
+					{ roomTypeId: suite.id, name: 'Flexible', code: 'FLEX', includedOccupancy: 5, extraAdultCents: 9000, extraChildCents: 9000, isDefault: true },
+					ctx(f)
+				);
+			}
+			await executeCommand(MoveRoom, moveRoom, { reservationId: f.reservationId, roomUnitId: suite.units[0]!.id, reason: 'AC broken' }, ctx(f));
+			return f;
+		}
+		const planOf = async (f: Stay) => (await db.select().from(reservation).where(eq(reservation.id, f.reservationId)))[0]!.ratePlanId;
+
+		for (const suitePlan of [true, false]) {
+			it(`guests can change at the booked rate terms (new type ${suitePlan ? 'has its own plans' : 'has no plans'})`, async () => {
+				const f = await moved({ suitePlan });
+				const plan = await planOf(f);
+				await expect(modify(f, { adults: 5 })).resolves.toMatchObject({ quotedTotalCents: 41250 });
+				expect(await amounts(f)).toEqual([D1, D2, D3].map((d) => [d, 12500, 13750]));
+				expect(await planOf(f)).toBe(plan);
+				await expectFoliosBalanced(f);
+			});
+		}
+
+		it('an added night uses the day rate of the new type and ignores date prices of the old one', async () => {
+			const f = await moved();
+			await db.insert(ratePlanDaily).values({ ratePlanId: (await planOf(f))!, date: OUT, rateOverrideCents: 100, isClosed: true });
+			await expect(modify(f, { checkOut: '2030-03-05' })).resolves.toMatchObject({ quotedTotalCents: 33000 + 22000 });
+			expect((await nights(f)).map((n) => n.rateCents)).toEqual([10000, 10000, 10000, 20000]);
+		});
+
+		it('a booking without a rate plan keeps having no extra charges', async () => {
+			const f = await moved({ booked: 'none' });
+			expect(await planOf(f)).toBeNull();
+			await expect(modify(f, { adults: 5 })).resolves.toMatchObject({ quotedTotalCents: 33000 });
+			expect(await planOf(f)).toBeNull();
+		});
+
+		it('the limit of the new type applies', async () => {
+			const f = await moved();
+			// Std sleeps 6, Suite 5.
+			await expect(modify(f, { adults: 6 })).rejects.toMatchObject({ code: 'VALIDATION' });
+		});
+
+		it('re-pricing on request charges every night at the day rate of the new type', async () => {
+			const f = await moved();
+			await expect(modify(f, { repriceExisting: true })).resolves.toMatchObject({ quotedTotalCents: 66000 });
+			expect(await amounts(f)).toEqual([D1, D2, D3].map((d) => [d, 20000, 22000]));
+			await expectFoliosBalanced(f);
+		});
+
+		it('the reservation page gets the terms of the booked plan', async () => {
+			const f = await moved();
+			const view = await executeQuery(GetReservation, getReservation, { reservationId: f.reservationId }, ctx(f));
+			expect(view.reservation.ratePlan).toMatchObject({ id: await planOf(f), includedOccupancy: 4, extraAdultCents: 2500, extraChildCents: 1000 });
+		});
+	});
+
+	it('a disabled rate plan still applies to the bookings made with it, but cannot be chosen', async () => {
+		const f = await inHouse();
+		const booked = (await db.select().from(reservation).where(eq(reservation.id, f.reservationId)))[0]!.ratePlanId!;
+		const later = await executeCommand(CreateReservation, createFrontDeskReservation, { roomTypeId: f.typeId, checkIn: '2030-05-01', checkOut: '2030-05-02', adults: 4, guest }, ctx(f));
+		const alt = await executeCommand(UpsertRatePlan, upsertRatePlan, { roomTypeId: f.typeId, name: 'Alt', code: 'ALT', includedOccupancy: 4, isDefault: true }, ctx(f));
+		await db.update(ratePlan).set({ active: false }).where(eq(ratePlan.id, booked));
+
+		await expect(modify(f, { adults: 5 })).resolves.toMatchObject({ quotedTotalCents: 41250 });
+		// Before arrival the form sends the booked plan along.
+		const change = (input: Record<string, unknown>) => executeCommand(ModifyReservation, modifyReservation, { reservationId: later.reservationId, ...input }, ctx(f));
+		await expect(change({ adults: 5, ratePlanId: booked })).resolves.toMatchObject({ quotedTotalCents: 13750 });
+		await change({ ratePlanId: alt.ratePlanId });
+		await expect(change({ ratePlanId: booked })).rejects.toMatchObject({ code: 'VALIDATION' });
 	});
 
 	it('a manually voided night is re-priced but not posted again', async () => {

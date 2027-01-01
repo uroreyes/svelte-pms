@@ -9,7 +9,7 @@
 	import { ModifyReservation } from './contract';
 
 	interface Props {
-		reservation: { id: string; status: string; checkIn: string; checkOut: string; adults: number; children: number; roomType: { id: string }; ratePlan: { id: string | null } };
+		reservation: { id: string; status: string; checkIn: string; checkOut: string; adults: number; children: number; roomType: { id: string }; ratePlan: { id: string | null; name: string } & ExtraTerms };
 		roomTypes: ({ id: string; name: string; plans: ({ id: string | null; name: string } & ExtraTerms)[] } & OccupancyLimits)[];
 		businessDate: string;
 		currency: string;
@@ -22,6 +22,13 @@
 	let done = $state('');
 
 	const type = $derived(roomTypes.find((t) => t.id === form.roomTypeId));
+	// The booked plan stays listed when it is not one of this room type's plans: after a room move, or when disabled.
+	const plans = $derived.by(() => {
+		const own = type?.plans ?? [];
+		const keep = form.roomTypeId === r.roomType.id && (inHouse || r.ratePlan.id !== null) && !own.some((p) => p.id === r.ratePlan.id);
+		return keep ? [r.ratePlan, ...own] : own;
+	});
+	const planFromOtherType = $derived(inHouse && r.ratePlan.id !== null && !type?.plans.some((p) => p.id === r.ratePlan.id));
 	const partyChanged = $derived(form.adults !== r.adults || form.children !== r.children);
 	const typeChanged = $derived(form.roomTypeId !== r.roomType.id);
 	// Never below the booking's own numbers: an older over-limit booking can still change its dates.
@@ -32,7 +39,7 @@
 	// Same rule as the server: occupancy is checked only when the party or the room type changes.
 	const problem = $derived(type && (partyChanged || typeChanged) ? occupancyProblem(type, form) : null);
 	const extras = $derived.by(() => {
-		const plan = type?.plans.find((p) => (p.id ?? '') === form.ratePlanId);
+		const plan = plans.find((p) => (p.id ?? '') === form.ratePlanId);
 		const reprices = partyChanged || typeChanged || form.ratePlanId !== (r.ratePlan.id ?? '') || form.repriceExisting;
 		return plan && reprices ? extrasText(extraCharge(plan, form), (c) => formatMoney(c, currency)) : '';
 	});
@@ -58,7 +65,7 @@
 		<div class="col-span-2">
 			<label class="label" for="mr-plan">Rate plan</label>
 			<select id="mr-plan" class="input" bind:value={form.ratePlanId} disabled={inHouse}>
-				{#each type?.plans ?? [] as p (p.id ?? 'std')}<option value={p.id ?? ''}>{p.name}</option>{/each}
+				{#each plans as p (p.id ?? 'std')}<option value={p.id ?? ''}>{p.name}</option>{/each}
 			</select>
 		</div>
 		<div><label class="label" for="mr-ad">Adults</label><input id="mr-ad" class="input" type="number" min="1" max={inputMax.adults} bind:value={form.adults} /></div>
@@ -69,6 +76,7 @@
 	{#if extras}<p class="text-xs text-slate-600">Additional guests at today's charges: {extras}</p>{/if}
 	<label class="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" bind:checked={form.repriceExisting} /> Re-price existing nights at today's rates</label>
 	{#if inHouse}<p class="text-xs text-slate-500">In-house: only departure and party can change. Use <i>Room move</i> to change rooms.</p>{/if}
+	{#if planFromOtherType && form.repriceExisting}<p class="text-xs text-amber-700">All unsettled nights, including past ones, will use today's price of {type?.name}, the current room type.</p>{/if}
 	{#if inHouse && (partyChanged || form.repriceExisting)}<p class="text-xs text-amber-700">Nights already on the bill are voided and posted again at the new price.</p>{/if}
 	<ErrorNote error={action.error} />
 	{#if done && !action.error}<p class="text-xs text-emerald-700">{done}</p>{/if}

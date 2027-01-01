@@ -85,6 +85,17 @@ export async function resolvePlan(db: Executor, propertyId: string, roomTypeId: 
 	return plan;
 }
 
+/**
+ * The plan a reservation was booked with. Its terms stay valid after a room move to another type and after the plan
+ * was disabled. Without a plan: the implicit one, with no extra charges.
+ */
+export async function bookedPlan(db: Executor, propertyId: string, type: { id: string; maxOccupancy: number }, ratePlanId: string | null): Promise<Plan> {
+	if (!ratePlanId) return implicitPlan(type);
+	const [row] = await db.select().from(ratePlan).where(and(eq(ratePlan.id, ratePlanId), eq(ratePlan.propertyId, propertyId)));
+	if (!row) throw notFound('Rate plan');
+	return toPlan(row);
+}
+
 export async function loadPlanDays(db: Executor, planIds: (string | null)[], from: IsoDate, toExclusive: IsoDate): Promise<Map<string, Map<IsoDate, PlanDay>>> {
 	const ids = planIds.filter((x): x is string => !!x);
 	const rows = ids.length
