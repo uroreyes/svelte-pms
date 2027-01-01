@@ -74,6 +74,8 @@ services:
       APP_URL: ${APP_URL:-}
       # Error alerts (handler failures, failed night audit) go to this address. Empty = no alert mail.
       ALERT_EMAIL: ${ALERT_EMAIL:-}
+      # Local testing only: ignored unless the site is opened at localhost.
+      LOCAL_BOOKING_LIMIT: ${LOCAL_BOOKING_LIMIT:-}
     expose:
       - '3000'
     depends_on:

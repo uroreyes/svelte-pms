@@ -12,7 +12,7 @@ import { addDays } from '$lib/shared/domain/dates';
 import { HoldRooms } from '$lib/features/booking-engine/hold-rooms/contract';
 import { holdRooms } from '$lib/features/booking-engine/hold-rooms/handler.server';
 import { CreateBooking } from '$lib/features/booking-engine/create-booking/contract';
-import { createBooking } from '$lib/features/booking-engine/create-booking/handler.server';
+import { createBooking, makeCreateBooking } from '$lib/features/booking-engine/create-booking/handler.server';
 import { ConfirmTransfer } from '$lib/features/reservations/confirm-transfer/contract';
 import { confirmTransfer } from '$lib/features/reservations/confirm-transfer/handler.server';
 import { CancelReservation } from '$lib/features/reservations/cancel-reservation/contract';
@@ -66,11 +66,12 @@ interface BookOptions {
 	now?: Date;
 	transfer?: boolean;
 	holdId?: string;
+	limit?: number;
 }
-function book(f: Fixture, { account = f.account, email = guest.email, rooms = 1, checkIn = DATE, now = NOW, transfer = false, holdId }: BookOptions = {}) {
+function book(f: Fixture, { account = f.account, email = guest.email, rooms = 1, checkIn = DATE, now = NOW, transfer = false, holdId, limit }: BookOptions = {}) {
 	return executePublicCommand(
 		CreateBooking,
-		createBooking,
+		limit ? makeCreateBooking(limit) : createBooking,
 		{
 			property: f.slug,
 			holdId,
@@ -150,6 +151,14 @@ describe.skipIf(!TEST_DB_URL)('booking caps (integration)', () => {
 			expect(before).toMatchObject({ bookings: 3, reservations: 3, guests: 3, sold: [[DATE, 3]] });
 			await expectCapped(book(f));
 			expect(await written(f)).toEqual(before);
+		});
+
+		it('follows a raised local limit, for transfers too', async () => {
+			const f = await hotel();
+			for (let i = 0; i < 4; i++) await booked(f, { transfer: true, limit: 5 });
+			await booked(f, { limit: 5 });
+			await expectCapped(book(f, { limit: 5 }));
+			await expectCapped(book(f));
 		});
 
 		it('counts a multi-room booking once', async () => {

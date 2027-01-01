@@ -21,9 +21,11 @@ interface BookingCapSubject {
 	contactEmail: string;
 	today: string;
 	byTransfer: boolean;
+	/** Replaces both limits (local testing only). */
+	limit?: number;
 }
 
-async function assertUnderBookingCaps(tx: Tx, { propertyId, accountId, contactEmail, today, byTransfer }: BookingCapSubject): Promise<void> {
+async function assertUnderBookingCaps(tx: Tx, { propertyId, accountId, contactEmail, today, byTransfer, limit }: BookingCapSubject): Promise<void> {
 	// Serializes submits by account, then by contact email, so parallel ones cannot all pass the counts.
 	const [accountRow] = await tx
 		.select({ id: guestAccount.id })
@@ -39,7 +41,7 @@ async function assertUnderBookingCaps(tx: Tx, { propertyId, accountId, contactEm
 			.from(booking)
 			.innerJoin(reservation, eq(reservation.bookingId, booking.id))
 			.where(and(eq(booking.guestAccountId, accountId), eq(booking.propertyId, propertyId), eq(reservation.status, 'PENDING')));
-		if (pending!.total >= MAX_PENDING_TRANSFER_BOOKINGS) {
+		if (pending!.total >= (limit ?? MAX_PENDING_TRANSFER_BOOKINGS)) {
 			throw conflict('You already have bookings awaiting payment. Pay for them or contact the front desk before booking again');
 		}
 	}
@@ -57,7 +59,7 @@ async function assertUnderBookingCaps(tx: Tx, { propertyId, accountId, contactEm
 				or(eq(reservation.status, 'PENDING'), and(eq(reservation.status, 'CONFIRMED'), isNull(booking.transferReference)))
 			)
 		);
-	if (unpaid!.total >= MAX_UNPAID_BOOKINGS) {
+	if (unpaid!.total >= (limit ?? MAX_UNPAID_BOOKINGS)) {
 		throw conflict('You have reached the limit of upcoming unpaid bookings. Please contact the front desk to book more.');
 	}
 }
@@ -77,7 +79,7 @@ async function bookingCode(tx: Tx): Promise<string> {
  * Rooms are processed in room-type order so concurrent multi-room bookings lock inventory consistently.
  * With a holdId the booking is idempotent: the hold row lock serializes submits and an identical retry gets the first ack.
  */
-export const createBooking: PublicCommandHandler<typeof CreateBooking> = async (input, { db, now, account }) => {
+export const makeCreateBooking = (limit?: number): PublicCommandHandler<typeof CreateBooking> => async (input, { db, now, account }) => {
 	const { rooms, guest: g } = input;
 	const p = await loadPropertyBySlug(db, input.property);
 	// Before the hold lookup, so a replay never answers someone who is not signed in here.
@@ -99,7 +101,7 @@ export const createBooking: PublicCommandHandler<typeof CreateBooking> = async (
 		if (!transfer) throw invalid('Bank transfer is not available for this property');
 		if (!transfer.options.some((o) => o.channel === transferChannel)) throw invalid('Choose GCash or bank transfer');
 	}
-	await assertUnderBookingCaps(db, { propertyId: p.id, accountId: account.accountId, contactEmail: g.email, today, byTransfer });
+	await assertUnderBookingCaps(db, { propertyId: p.id, accountId: account.accountId, contactEmail: g.email, today, byTransfer, limit });
 
 	const [guestRow] = await db
 		.insert(guest)
@@ -162,3 +164,6 @@ export const createBooking: PublicCommandHandler<typeof CreateBooking> = async (
 	}
 	return result;
 };
+
+/** With the normal limits. */
+export const createBooking = makeCreateBooking();

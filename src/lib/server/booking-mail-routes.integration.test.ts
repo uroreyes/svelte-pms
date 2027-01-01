@@ -28,7 +28,8 @@ import { POST as rejectRoute } from '../../routes/api/reservations/reject-transf
 /** `current` is what `guestMail()` answers; `lookups` counts how often an adapter asked. */
 const mailbox = vi.hoisted(() => ({ current: null as GuestMail | null, lookups: 0 }));
 
-vi.mock('$env/dynamic/private', () => ({ env: { DATABASE_URL: process.env.TEST_DATABASE_URL } }));
+const env = vi.hoisted((): Record<string, string | undefined> => ({ DATABASE_URL: process.env.TEST_DATABASE_URL }));
+vi.mock('$env/dynamic/private', () => ({ env }));
 vi.mock('$lib/server/config', () => ({
 	guestMail: () => {
 		mailbox.lookups += 1;
@@ -49,6 +50,7 @@ afterAll(async () => {
 afterEach(() => {
 	mailbox.current = null;
 	mailbox.lookups = 0;
+	delete env.LOCAL_BOOKING_LIMIT;
 	vi.restoreAllMocks();
 });
 
@@ -77,12 +79,15 @@ interface Caller {
 	actor?: Actor;
 	account?: GuestAccount;
 	headers?: Record<string, string>;
+	/** Address the site was opened at. */
+	origin?: string;
 }
 
-async function post(route: RequestHandler, body: unknown, { actor, account, headers }: Caller) {
+async function post(route: RequestHandler, body: unknown, { actor, account, headers, origin = 'https://stay.example.test' }: Caller) {
 	// A fresh address per call keeps the route's per-address rate limit out of the way.
 	const address = randomUUID();
 	const response = await route({
+		url: new URL('/api', origin),
 		request: new Request('http://test/api', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json', ...headers },
@@ -181,6 +186,17 @@ describe.skipIf(!TEST_DB_URL)('booking mail routes (integration)', () => {
 			await settle();
 			expect(mailbox.lookups).toBe(0);
 			expect(sent).toEqual([]);
+		});
+
+		it('follows LOCAL_BOOKING_LIMIT at localhost and ignores it at any other address', async () => {
+			env.LOCAL_BOOKING_LIMIT = '1';
+			const second = async (origin: string) => {
+				const f = await hotel();
+				expect((await post(bookRoute, bookingBody(f), { account: f.account, origin })).status).toBe(201);
+				return (await post(bookRoute, bookingBody(f), { account: f.account, origin })).status;
+			};
+			expect(await second('http://localhost:8088')).toBe(409);
+			expect(await second('https://stay.example.test')).toBe(201);
 		});
 
 		it('still books when mail is off', async () => {
