@@ -83,7 +83,7 @@ async function main() {
 	const [dbl, dlx, ste] = types as [(typeof types)[number], (typeof types)[number], (typeof types)[number]];
 	await db.insert(taxRule).values([
 		{ propertyId: p!.id, name: 'VAT', kind: 'PERCENT', rateBp: 1200, appliesTo: 'ALL', sortOrder: 0 },
-		{ propertyId: p!.id, name: 'Service charge', kind: 'PERCENT', rateBp: 1000, appliesTo: 'POS', sortOrder: 1 },
+		{ propertyId: p!.id, name: 'Service charge', kind: 'PERCENT', rateBp: 1000, appliesTo: 'ALL', sortOrder: 1 },
 		{ propertyId: p!.id, name: 'Tourism levy', kind: 'PER_PERSON_NIGHT', amountCents: 150, appliesTo: 'ROOM', sortOrder: 2 }
 	]);
 	await db.insert(ratePlan).values(
