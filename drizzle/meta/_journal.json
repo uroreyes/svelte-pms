@@ -99,6 +99,13 @@
       "when": 1798432171776,
       "tag": "0013_transfer_payment",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798508145419,
+      "tag": "0014_hotel_banner",
+      "breakpoints": true
     }
   ]
 }

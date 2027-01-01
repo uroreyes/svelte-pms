@@ -1,7 +1,8 @@
 /** Booking wizard state shared by the /book pages. Holds guest PII: sessionStorage only, never localStorage, cookies or URLs. */
 import { z } from 'zod';
 import type { ApiError } from '$lib/shared/cqrs/contract';
-import { isIsoDate } from '$lib/shared/domain/dates';
+import { MAX_STAY_NIGHTS } from '$lib/shared/domain/availability';
+import { addDays, diffDays, isIsoDate, type IsoDate } from '$lib/shared/domain/dates';
 import { BOOKING_PAYMENT_CHOICES, TRANSFER_CHANNELS, type BookingPaymentChoice, type TransferChannel } from '$lib/shared/domain/enums';
 import type { CreatedBooking } from './create-booking/contract';
 import type { AvailabilityOffer } from './search-availability/contract';
@@ -18,9 +19,13 @@ export interface Draft {
 	holdId: string;
 	checkIn: string | null;
 	checkOut: string | null;
+	/** The guest chose these dates; false while they are only tonight's starting value. */
+	datesPicked: boolean;
 	/** Party per room. */
 	adults: number;
 	children: number;
+	/** Rooms asked for in the stay bar; only a starting value for the booking dialog. */
+	roomCount: number;
 	rooms: CartEntry[];
 	guest: { firstName: string; lastName: string; email: string; phone: string };
 	notes: string;
@@ -28,7 +33,7 @@ export interface Draft {
 	paymentChoice: BookingPaymentChoice;
 	/** GCash or bank; only sent with BANK_TRANSFER. */
 	transferChannel: TransferChannel | null;
-	/** One-shot message shown on the hotel page. */
+	/** One-shot message shown with the rooms. */
 	notice: string;
 }
 
@@ -59,8 +64,10 @@ const draftSchema = z.object({
 	holdId: z.uuid().catch(''),
 	checkIn: date,
 	checkOut: date,
+	datesPicked: z.boolean().catch(false),
 	adults: z.number().int().min(1).max(20).catch(2),
 	children: z.number().int().min(0).max(20).catch(0),
+	roomCount: z.number().int().min(1).max(MAX_ROOMS).catch(1),
 	rooms: z.array(z.object({ roomTypeId: z.string(), ratePlanId: z.string().nullable() })).catch(() => []),
 	guest: guest.catch(() => guest.parse({})),
 	notes: text,
@@ -160,8 +167,19 @@ export function missingStep(draft: Draft, step: Step): Step | null {
 }
 
 /** Base-less path: wrap in `appPath()` before navigating. */
-export function stepPath(slug: string, step: Step | 'done'): string {
+export function stepPath(slug: string, step: Step | 'rooms' | 'done'): string {
 	return step === 'hotel' ? `/book/${slug}` : `/book/${slug}/${step}`;
+}
+
+/** A new check-in keeps the check-out while the stay stays valid; otherwise the stay becomes one night. */
+export function moveCheckIn(stay: { checkIn: IsoDate; checkOut: IsoDate }, checkIn: IsoDate): { checkIn: IsoDate; checkOut: IsoDate } {
+	const nights = diffDays(checkIn, stay.checkOut);
+	return { checkIn, checkOut: nights >= 1 && nights <= MAX_STAY_NIGHTS ? stay.checkOut : addDays(checkIn, 1) };
+}
+
+/** Rooms with at least one rate that can be booked, each with only those rates. */
+export function availableRooms<R extends { id: string }>(rooms: readonly R[], offers: readonly AvailabilityOffer[]): { room: R; offers: AvailabilityOffer[] }[] {
+	return rooms.map((room) => ({ room, offers: offers.filter((o) => o.roomTypeId === room.id && o.bookable) })).filter((r) => r.offers.length > 0);
 }
 
 /** Match the cart against fresh offers, dropping what can no longer be booked. */

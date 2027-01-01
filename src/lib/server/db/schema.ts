@@ -196,6 +196,29 @@ export const photo = pgTable(
 	]
 );
 
+/** The one banner of a hotel's booking page, edited in Setup. A new image gets a new imageId, which busts cached URLs. */
+export const banner = pgTable(
+	'banner',
+	{
+		propertyId: uuid('property_id')
+			.primaryKey()
+			.references(() => property.id),
+		enabled: boolean('enabled').notNull().default(false),
+		headline: text('headline').notNull().default(''),
+		body: text('body').notNull().default(''),
+		buttonLabel: text('button_label').notNull().default(''),
+		imageId: uuid('image_id'),
+		contentType: text('content_type'),
+		bytes: bytea('bytes'),
+		createdAt: createdAt()
+	},
+	(t) => [
+		check('banner_image_ck', sql`(${t.imageId} IS NULL) = (${t.bytes} IS NULL) AND (${t.imageId} IS NULL) = (${t.contentType} IS NULL)`),
+		check('banner_type_ck', sql`${t.contentType} IN ('image/jpeg', 'image/png', 'image/webp')`),
+		check('banner_size_ck', sql`octet_length(${t.bytes}) <= 368640`)
+	]
+);
+
 /** Payment QR per transfer channel. Replaced by delete + insert so the new id busts cached URLs. */
 export const paymentQr = pgTable(
 	'payment_qr',

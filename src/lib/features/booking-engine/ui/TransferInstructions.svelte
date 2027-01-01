@@ -32,6 +32,8 @@
 	const label = $derived(TRANSFER_CHANNEL_LABEL[channel]);
 	const qrSrc = $derived(qrId ? appPath(paymentQrPath(slug, qrId)) : null);
 	const rows = $derived(details ? bankDetailRows(details) : []);
+	/** Something to show beside the QR code; without it the code is centred. */
+	const hasDetails = $derived(rows.length > 0 || bookingCode !== null);
 	const mailto = $derived(
 		bookingCode
 			? `mailto:${email}?subject=${encodeURIComponent(`Payment for booking ${bookingCode}`)}`
@@ -51,35 +53,39 @@
 		{/if}
 	</div>
 
-	<div class={['grid gap-6 p-5 @xl:p-6', qrSrc && '@xl:grid-cols-[14rem_minmax(0,1fr)]']}>
-		{#if qrSrc}
-			<div class="mx-auto w-full max-w-60 space-y-3 self-start">
-				<img src={qrSrc} alt="{label} QR code" class="w-full bg-white" />
-				<a href={qrSrc} download class="btn-secondary min-h-11 w-full">Save QR image</a>
-			</div>
-		{/if}
-
-		<div class="min-w-0 divide-y divide-slate-200 self-start">
-			{#each rows as row, i (i)}
-				<div class="flex items-center justify-between gap-3 py-2.5 first:pt-0">
-					<p class="min-w-0 break-words">
-						{#if row.label}<span class="block text-slate-600">{row.label}</span>{/if}
-						<span class="block text-base font-semibold tabular-nums">{row.value}</span>
-					</p>
-					{#if row.label}<CopyButton value={row.value} what={row.label} />{/if}
+	{#if qrSrc || hasDetails}
+		<div class={['grid gap-6 p-5 @xl:p-6', qrSrc && hasDetails && '@xl:grid-cols-[14rem_minmax(0,1fr)]']}>
+			{#if qrSrc}
+				<div class="mx-auto w-full max-w-60 space-y-3 self-start">
+					<img src={qrSrc} alt="{label} QR code" class="w-full bg-white" />
+					<a href={qrSrc} download class="btn-secondary min-h-11 w-full">Save QR image</a>
 				</div>
-			{/each}
-			{#if bookingCode}
-				<div class="flex items-center justify-between gap-3 py-2.5 first:pt-0">
-					<p class="min-w-0 break-words">
-						<span class="block text-slate-600">Booking code, include it in your email</span>
-						<span class="block font-mono text-base font-semibold tracking-wider">{bookingCode}</span>
-					</p>
-					<CopyButton value={bookingCode} what="booking code" />
+			{/if}
+
+			{#if hasDetails}
+				<div class="min-w-0 divide-y divide-slate-200 self-start">
+					{#each rows as row, i (i)}
+						<div class="flex items-center justify-between gap-3 py-2.5 first:pt-0">
+							<p class="min-w-0 break-words">
+								{#if row.label}<span class="block text-slate-600">{row.label}</span>{/if}
+								<span class="block text-base font-semibold tabular-nums">{row.value}</span>
+							</p>
+							{#if row.label}<CopyButton value={row.value} what={row.label} />{/if}
+						</div>
+					{/each}
+					{#if bookingCode}
+						<div class="flex items-center justify-between gap-3 py-2.5 first:pt-0">
+							<p class="min-w-0 break-words">
+								<span class="block text-slate-600">Booking code, include it in your email</span>
+								<span class="block font-mono text-base font-semibold tracking-wider">{bookingCode}</span>
+							</p>
+							<CopyButton value={bookingCode} what="booking code" />
+						</div>
+					{/if}
 				</div>
 			{/if}
 		</div>
-	</div>
+	{/if}
 
 	<div class="space-y-3 border-t border-slate-200 p-5 break-words @xl:p-6">
 		<h3 class="text-base font-semibold">After you transfer</h3>

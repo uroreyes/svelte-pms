@@ -9,6 +9,7 @@
 	import BookingLookup from '$lib/features/booking-engine/ui/BookingLookup.svelte';
 	import Tabs from '$lib/features/booking-engine/ui/Tabs.svelte';
 	import HeldCountdown from '$lib/features/booking-engine/ui/HeldCountdown.svelte';
+	import PageBand from '$lib/features/booking-engine/ui/PageBand.svelte';
 	import StatusBadge from '$lib/shared/ui/StatusBadge.svelte';
 	import { stepPath } from '$lib/features/booking-engine/wizard';
 
@@ -42,13 +43,10 @@
 <svelte:head><title>{data.account ? 'My account' : 'Log in'} · {data.hotel.property.name}</title></svelte:head>
 
 {#if data.account}
-	<main class="min-h-[calc(100dvh-3rem)] bg-slate-50">
-		<div class="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-8 sm:py-10">
-			<div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-				<div>
-					<h1 class="text-3xl sm:text-4xl">Hello, {data.account.firstName}</h1>
-					<p class="break-all text-slate-600">{data.account.email}</p>
-				</div>
+	<main class="flex-1 bg-slate-50">
+		<PageBand title="Hello, {data.account.firstName}" text={data.account.email} image={data.hotel.photos[0] ? appPath(photoPath(data.slug, data.hotel.photos[0].id)) : null} />
+		<div class="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-8 sm:py-10">
+			<div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 not-has-[p,a]:hidden">
 				<!-- Remounted on login/logout, so a cleared draft drops its countdown. -->
 				{#key data.account.email}<div class="text-sm"><HeldCountdown slug={data.slug} /></div>{/key}
 				{#if data.next}<a class="btn-primary" href={appPath(stepPath(data.slug, data.next))}>Continue to checkout</a>{/if}
@@ -116,7 +114,7 @@
 	</main>
 {:else}
 	{@const photo = data.hotel.photos[1] ?? data.hotel.photos[0]}
-	<main class={['grid min-h-[calc(100dvh-3rem)]', photo ? 'lg:grid-cols-2' : 'bg-slate-50']}>
+	<main class={['grid flex-1', photo ? 'lg:grid-cols-2' : 'bg-slate-50']}>
 		<div class="flex flex-col items-center justify-center px-4 py-10 sm:px-8">
 			<div class="w-full max-w-md space-y-5">
 				<div class="text-center">

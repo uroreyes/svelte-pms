@@ -1,6 +1,9 @@
-<!-- Guest pages footer: copyright, social links and a back-to-top button. -->
+<!-- Guest pages footer: hotel details, links, social links and a back-to-top button. -->
 <script lang="ts">
-	let { name }: { name: string } = $props();
+	import { appPath } from '$lib/shared/paths';
+
+	let { slug, site, loggedIn }: { slug: string; site: { name: string; address: string; checkInTime: string; checkOutTime: string }; loggedIn: boolean } = $props();
+	const base = $derived(appPath(`/book/${slug}`));
 	let scrollY = $state(0);
 
 	// shortcut: sample links to the platforms' home pages; use the hotel's own profiles before launch (make them editable in Setup).
@@ -17,10 +20,12 @@
 
 <svelte:window bind:scrollY />
 
-<footer class="mt-auto bg-brand-700 text-white">
-	<div class="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 px-4 py-5 sm:flex-row sm:px-8">
-		<p class="text-sm">© {new Date().getFullYear()} {name}. All rights reserved.</p>
-		<ul class="flex">
+<footer class="mt-auto bg-brand-600 text-white">
+	<div class="mx-auto grid max-w-6xl gap-x-10 gap-y-8 px-4 py-12 sm:grid-cols-2 sm:px-8 lg:grid-cols-[2fr_1fr_1fr]">
+		<div class="sm:col-span-2 lg:col-span-1">
+			<p class="font-['Newsreader_Variable',Georgia,serif] text-2xl leading-tight text-balance">{site.name}</p>
+			{#if site.address}<p class="mt-3 max-w-xs whitespace-pre-line text-brand-100">{site.address}</p>{/if}
+		<ul class="mt-4 -ml-3 flex">
 			{#each socials as s (s.label)}
 				<li>
 					<a class="flex size-11 items-center justify-center rounded hover:bg-white/15" href={s.href} target="_blank" rel="noopener noreferrer" aria-label="{s.label} (opens in a new tab)">
@@ -29,7 +34,27 @@
 				</li>
 			{/each}
 		</ul>
+		</div>
+		<nav aria-label="Footer">
+			<h2 class="text-lg">Your booking</h2>
+			<ul class="mt-2 text-brand-100">
+				<li><a class="inline-flex min-h-11 items-center underline-offset-4 hover:underline sm:min-h-9" href="{base}#rooms">Rooms</a></li>
+				<li><a class="inline-flex min-h-11 items-center underline-offset-4 hover:underline sm:min-h-9" href="{base}/confirmation">Find my booking</a></li>
+				<li><a class="inline-flex min-h-11 items-center underline-offset-4 hover:underline sm:min-h-9" href="{base}/account">{loggedIn ? 'My account' : 'Log in'}</a></li>
+			</ul>
+		</nav>
+		{#if site.checkInTime || site.checkOutTime}
+			<div>
+				<h2 class="text-lg">Hours</h2>
+				<dl class="mt-3 space-y-3">
+					{#each [['Check-in', site.checkInTime], ['Check-out', site.checkOutTime]].filter(([, time]) => time) as [label, time] (label)}
+						<div><dt class="text-sm text-brand-100">{label}</dt><dd>{time}</dd></div>
+					{/each}
+				</dl>
+			</div>
+		{/if}
 	</div>
+	<div class="border-t border-white/15"><p class="mx-auto max-w-6xl px-4 py-5 text-sm text-brand-100 sm:px-8">© {new Date().getFullYear()} {site.name}. All rights reserved.</p></div>
 </footer>
 
 {#if scrollY > 300}

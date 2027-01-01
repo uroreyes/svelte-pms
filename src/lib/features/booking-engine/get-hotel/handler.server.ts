@@ -1,13 +1,13 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import type { PhotoRef } from '$lib/shared/domain/photo';
-import { photo, roomType } from '$lib/server/db/schema';
+import { banner, photo, roomType } from '$lib/server/db/schema';
 import type { PublicQueryHandler } from '$lib/server/cqrs/execute';
 import { businessDate, loadPropertyBySlug } from '$lib/server/domain/property';
 import type { GetHotel } from './contract';
 
 export const getHotel: PublicQueryHandler<typeof GetHotel> = async (input, { db, now }) => {
 	const p = await loadPropertyBySlug(db, input.property);
-	const [types, photos] = await Promise.all([
+	const [types, photos, [shown]] = await Promise.all([
 		db
 			.select({
 				id: roomType.id,
@@ -25,7 +25,12 @@ export const getHotel: PublicQueryHandler<typeof GetHotel> = async (input, { db,
 			.select({ id: photo.id, alt: photo.alt, roomTypeId: photo.roomTypeId })
 			.from(photo)
 			.where(eq(photo.propertyId, p.id))
-			.orderBy(asc(photo.sortOrder), asc(photo.createdAt))
+			.orderBy(asc(photo.sortOrder), asc(photo.createdAt)),
+		// Never select banner.bytes here.
+		db
+			.select({ headline: banner.headline, body: banner.body, buttonLabel: banner.buttonLabel, imageId: banner.imageId })
+			.from(banner)
+			.where(and(eq(banner.propertyId, p.id), eq(banner.enabled, true)))
 	]);
 	const gallery = (roomTypeId: string | null): PhotoRef[] => photos.filter((x) => x.roomTypeId === roomTypeId).map(({ id, alt }) => ({ id, alt }));
 
@@ -45,6 +50,7 @@ export const getHotel: PublicQueryHandler<typeof GetHotel> = async (input, { db,
 			petPolicy: p.petPolicy,
 			bookingTerms: p.bookingTerms
 		},
+		banner: shown ?? null,
 		photos: gallery(null),
 		roomTypes: types.map((t) => ({ ...t, photos: gallery(t.id) }))
 	};

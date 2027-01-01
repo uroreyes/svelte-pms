@@ -4,7 +4,7 @@
  */
 import { randomInt } from 'node:crypto';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import { evaluateStay, remainingOf } from '$lib/shared/domain/availability';
+import { evaluateStay, MAX_STAY_NIGHTS, remainingOf } from '$lib/shared/domain/availability';
 import { evaluatePlan, priceNights } from '$lib/shared/domain/pricing';
 import { addDays, diffDays, nightsOf, type IsoDate } from '$lib/shared/domain/dates';
 import type { ReservationSource } from '$lib/shared/domain/enums';
@@ -18,7 +18,7 @@ import { loadPlanDays, NO_DAYS, resolvePlan } from './rate-plans';
 import { loadTaxRules } from './taxes';
 import { loadProperty } from './property';
 
-export const MAX_STAY_NIGHTS = 60;
+export { MAX_STAY_NIGHTS };
 
 export interface GuestInput {
 	firstName: string;

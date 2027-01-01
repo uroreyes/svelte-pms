@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AvailabilityOffer } from './search-availability/contract';
-import { cartTotal, clearDraft, emptyDraft, formatCountdown, fromNightCents, isSoldOut, loadDraft, missingStep, newHoldId, parseDraft, resolveCart, saveDraft, stepPath, type Draft } from './wizard';
+import { availableRooms, cartTotal, clearDraft, emptyDraft, formatCountdown, fromNightCents, isSoldOut, loadDraft, missingStep, moveCheckIn, newHoldId, parseDraft, resolveCart, saveDraft, stepPath, type Draft } from './wizard';
 
 const EMPTY: Draft = {
 	holdId: '',
 	checkIn: null,
 	checkOut: null,
+	datesPicked: false,
 	adults: 2,
 	children: 0,
+	roomCount: 1,
 	rooms: [],
 	guest: { firstName: '', lastName: '', email: '', phone: '' },
 	notes: '',
@@ -110,8 +112,38 @@ describe('step guard', () => {
 
 	it('builds base-less step paths', () => {
 		expect(stepPath('harbor-house', 'hotel')).toBe('/book/harbor-house');
+		expect(stepPath('harbor-house', 'rooms')).toBe('/book/harbor-house/rooms');
 		expect(stepPath('harbor-house', 'checkout')).toBe('/book/harbor-house/checkout');
 		expect(stepPath('harbor-house', 'done')).toBe('/book/harbor-house/done');
+	});
+});
+
+describe('stay dates', () => {
+	const stay = { checkIn: '2030-05-10', checkOut: '2030-05-12' };
+
+	it('keeps the check-out when it is still after the new check-in', () => {
+		expect(moveCheckIn(stay, '2030-05-11')).toEqual({ checkIn: '2030-05-11', checkOut: '2030-05-12' });
+		expect(moveCheckIn(stay, '2030-05-01')).toEqual({ checkIn: '2030-05-01', checkOut: '2030-05-12' });
+	});
+
+	it('moves the check-out to the next day when the new check-in reaches or passes it', () => {
+		expect(moveCheckIn(stay, '2030-05-12')).toEqual({ checkIn: '2030-05-12', checkOut: '2030-05-13' });
+		expect(moveCheckIn(stay, '2030-12-31')).toEqual({ checkIn: '2030-12-31', checkOut: '2031-01-01' });
+	});
+
+	it('moves the check-out when the stay would be longer than the hotel allows', () => {
+		expect(moveCheckIn({ checkIn: '2030-05-10', checkOut: '2032-05-12' }, '2030-05-11')).toEqual({ checkIn: '2030-05-11', checkOut: '2030-05-12' });
+	});
+});
+
+describe('search results', () => {
+	it('lists only rooms with a rate that can be booked, in hotel order, with only those rates', () => {
+		const rooms = [{ id: 'b' }, { id: 'a' }, { id: 'full' }, { id: 'no-rates' }];
+		const offers = [offer('a', null), offer('a', 'closed', { bookable: false }), offer('b', null), offer('full', null, { bookable: false })];
+		expect(availableRooms(rooms, offers).map((r) => [r.room.id, r.offers.map((o) => o.key)])).toEqual([
+			['b', ['b:null']],
+			['a', ['a:null']]
+		]);
 	});
 });
 

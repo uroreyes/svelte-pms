@@ -1,5 +1,8 @@
 import type { IsoDate } from './dates';
 
+/** Longest stay that can be booked. */
+export const MAX_STAY_NIGHTS = 60;
+
 /** One room type on one date, with defaults already applied. */
 export interface DayInventory {
 	date: IsoDate;

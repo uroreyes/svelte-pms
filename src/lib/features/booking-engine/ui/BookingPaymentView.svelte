@@ -1,4 +1,9 @@
 <!-- A booking with what is left to pay: shown right after booking and again from "Payment instructions". -->
+<script lang="ts" module>
+	export const paymentTitle = (transfer: boolean) => (transfer ? 'One step left: send your payment' : 'Booking confirmed');
+	export const paymentText = (transfer: boolean, guestName: string) => `${transfer ? 'Booking received, awaiting payment confirmation. ' : ''}Thank you, ${guestName}.`;
+</script>
+
 <script lang="ts">
 	import { formatDate } from '$lib/shared/domain/dates';
 	import { BOOKING_PAYMENT_LABEL, type BookingPaymentChoice, type TransferChannel } from '$lib/shared/domain/enums';
@@ -20,7 +25,8 @@
 		paymentChoice,
 		depositCents,
 		transfer,
-		lookupLink = false
+		lookupLink = false,
+		heading = true
 	}: {
 		slug: string;
 		/** 'h2' when the page already has its own title. */
@@ -38,16 +44,18 @@
 		/** Null when nothing is to be transferred. */
 		transfer: { channel: TransferChannel; email: string; qrId: string | null; details: string | null } | null;
 		lookupLink?: boolean;
+		/** False when the page shows `paymentTitle` itself. */
+		heading?: boolean;
 	} = $props();
 </script>
 
 <div class="@container">
-	<header class="mb-6 space-y-1">
-		<svelte:element this={titleTag} class="font-['Newsreader_Variable',Georgia,serif] text-3xl font-medium sm:text-4xl">{transfer ? 'One step left: send your payment' : 'Booking confirmed'}</svelte:element>
+	{#if heading}<header class="mb-6 space-y-1">
+		<svelte:element this={titleTag} class="font-['Newsreader_Variable',Georgia,serif] text-3xl font-medium sm:text-4xl">{paymentTitle(transfer !== null)}</svelte:element>
 		<p class={transfer ? 'text-amber-800' : 'text-slate-600'}>
-			{transfer ? 'Booking received, awaiting payment confirmation. ' : ''}Thank you, {guestName}.
+			{paymentText(transfer !== null, guestName)}
 		</p>
-	</header>
+	</header>{/if}
 
 	<div class={['grid items-start gap-6', transfer && '@3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]']}>
 		{#if transfer}

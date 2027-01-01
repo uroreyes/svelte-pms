@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
 	import { ask } from '$lib/shared/cqrs/client';
 	import type { ApiError } from '$lib/shared/cqrs/contract';
 	import { addDays, dayOfWeek, diffDays, DOW_SHORT, expandRange, formatDate, monthBounds } from '$lib/shared/domain/dates';
@@ -11,10 +11,12 @@
 	let {
 		slug,
 		roomTypeId,
+		rate,
+		party,
 		holdId,
 		checkIn = $bindable(),
 		checkOut = $bindable()
-	}: { slug: string; roomTypeId?: string; holdId?: string; checkIn: string | null; checkOut: string | null } = $props();
+	}: { slug: string; roomTypeId?: string; /** Show this rate only; otherwise the lowest. */ rate?: { id: string | null; name: string }; /** Per room; changes the price when extra guests pay. */ party?: { adults: number; children: number }; holdId?: string; checkIn: string | null; checkOut: string | null } = $props();
 
 	/** Server's business date and currency; null until the first response. */
 	let info = $state<{ today: string; currency: string } | null>(null);
@@ -32,21 +34,33 @@
 	const shortPrice = (cents: number) =>
 		new Intl.NumberFormat('en-US', { style: 'currency', currency: info?.currency ?? 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(cents / 100);
 
+	/** What the cached prices are for. */
+	const priceKey = $derived([roomTypeId, rate?.id, party?.adults, party?.children].join());
+	let cachedKey = '';
+
 	async function load() {
+		const key = priceKey;
 		error = null;
 		loading++;
-		const r = await ask(GetBookingCalendar, { property: slug, roomTypeId, holdId, from: month ? `${month}-01` : undefined });
+		const r = await ask(GetBookingCalendar, { property: slug, roomTypeId, ratePlanId: rate?.id ?? undefined, ...party, holdId, from: month ? `${month}-01` : undefined });
 		loading--;
+		if (key !== priceKey) return; // the guest changed the party while waiting
 		if (!r.ok) {
 			error = r.error;
 			return;
 		}
 		info = { today: r.data.today, currency: r.data.currency };
 		month ??= r.data.today.slice(0, 7);
-		cache = new Map([...cache, ...r.data.days.map((d) => [d.date, d] as const)]);
+		cache = new Map([...(key === cachedKey ? cache : []), ...r.data.days.map((d) => [d.date, d] as const)]);
+		cachedKey = key;
 	}
 
-	onMount(load);
+	$effect(() => {
+		void priceKey;
+		// Short wait, so quick clicks on the guest picker send one request.
+		const timer = setTimeout(() => untrack(load), untrack(() => info) ? 250 : 0);
+		return () => clearTimeout(timer);
+	});
 
 	function show(m: string) {
 		month = m;
@@ -142,7 +156,7 @@
 				<button type="button" class="min-h-8 px-1 text-sm text-brand-700 hover:underline" onclick={() => ([checkIn, checkOut] = [null, null])}>Clear dates</button>
 			{/if}
 		</div>
-		<p class="text-xs text-slate-500">Prices are the lowest nightly rate; taxes may apply.</p>
+		<p class="text-xs text-slate-500">{rate ? `Each day shows the ${rate.name} price for one room that night, before taxes.` : 'Each day shows the lowest price for one room that night, before taxes.'}</p>
 	{:else if !error}
 		<p class="text-sm text-slate-500">Loading calendar…</p>
 	{/if}

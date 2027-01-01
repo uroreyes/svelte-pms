@@ -3,7 +3,7 @@ import { evaluateStay } from '$lib/shared/domain/availability';
 import { nightsOf } from '$lib/shared/domain/dates';
 import { depositCentsFor, formatMoney, quoteStay } from '$lib/shared/domain/money';
 import { evaluatePlan, priceNights } from '$lib/shared/domain/pricing';
-import { describeRule } from '$lib/shared/domain/tax';
+import { applicableRules, describeRule } from '$lib/shared/domain/tax';
 import { roomType } from '$lib/server/db/schema';
 import type { PublicQueryHandler } from '$lib/server/cqrs/execute';
 import { invalid } from '$lib/server/cqrs/errors';
@@ -60,7 +60,7 @@ export const searchAvailability: PublicQueryHandler<typeof SearchAvailability> =
 		property: {
 			name: p.name,
 			currency: p.currency,
-			taxNotes: taxRules.map((r) => `${r.name} ${describeRule(r, money)}`),
+			taxNotes: applicableRules(taxRules, 'ROOM').map((r) => `${r.name} ${describeRule(r, money)}`),
 			transfer: await loadTransferInstructions(db, p)
 		},
 		checkIn: input.checkIn,

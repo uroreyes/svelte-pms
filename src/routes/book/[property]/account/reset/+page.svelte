@@ -3,6 +3,7 @@
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import { enhance } from '$app/forms';
 	import { appPath } from '$lib/shared/paths';
+	import PageBand from '$lib/features/booking-engine/ui/PageBand.svelte';
 
 	let { data, form, params } = $props();
 	let token = $state('');
@@ -28,8 +29,9 @@
 <svelte:window onhashchange={readToken} />
 <svelte:head><title>Reset your password</title></svelte:head>
 
-<main class="mx-auto max-w-lg space-y-4 p-4 sm:p-8">
-	<h1 class="text-xl font-semibold">Reset your password</h1>
+<main class="flex-1 bg-slate-50">
+	<PageBand title="Reset your password" />
+	<div class="mx-auto max-w-lg space-y-4 px-4 py-6 sm:px-8 sm:py-10">
 	{#if !data.mailEnabled}
 		<p class="text-sm">Password reset is not available online. Please contact the hotel.</p>
 	{:else if form?.done}
@@ -59,4 +61,5 @@
 		{/if}
 	{/if}
 	<p class="text-sm"><a class="text-brand-700 hover:underline" href={accountHref}>Go to log in</a></p>
+	</div>
 </main>

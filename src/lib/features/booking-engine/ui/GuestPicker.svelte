@@ -1,17 +1,20 @@
 <script lang="ts">
+	import { partyText } from '../room';
+	import Icon from './Icon.svelte';
+
 	let {
 		rooms = $bindable(),
 		adults = $bindable(),
 		children = $bindable(),
-		maxRooms
-	}: { rooms: number; adults: number; children: number; maxRooms: number } = $props();
+		maxRooms,
+		dark = false
+	}: { rooms: number; adults: number; children: number; maxRooms: number; /** On the green stay bar. */ dark?: boolean } = $props();
 
 	let open = $state(false);
 	let root = $state<HTMLElement>();
 	let trigger = $state<HTMLButtonElement>();
 
-	const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-	const summary = $derived([count(adults, 'adult', 'adults'), children ? count(children, 'child', 'children') : '', count(rooms, 'room', 'rooms')].filter(Boolean).join(', '));
+	const summary = $derived(partyText(adults, children, rooms));
 	const rows = $derived([
 		{ label: 'Rooms', value: rooms, min: 1, max: maxRooms, set: (n: number) => (rooms = n) },
 		{ label: 'Adults', value: adults, min: 1, max: 20, set: (n: number) => (adults = n) },
@@ -31,12 +34,15 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div bind:this={root} {onkeydown} class="relative">
-	<button bind:this={trigger} type="button" class="w-full rounded-md border border-slate-300 px-3 py-1 text-left hover:bg-slate-50" aria-expanded={open} onclick={() => (open = !open)}>
-		<span class="block text-xs text-slate-500">Guests and rooms</span>
-		<span class="block text-sm font-semibold">{summary}</span>
+	<button bind:this={trigger} type="button" class="flex w-full items-center gap-3 rounded px-3 text-left {dark ? 'min-h-14 py-2 hover:bg-white/10' : 'border border-slate-300 py-1 hover:bg-slate-50'}" aria-expanded={open} onclick={() => (open = !open)}>
+		{#if dark}<Icon name="guests" class="size-6 shrink-0 text-(--sand)" />{/if}
+		<span class="min-w-0">
+			<span class="block text-xs {dark ? 'text-brand-100' : 'text-slate-500'}">Guests and rooms</span>
+			<span class="block font-semibold {dark ? '' : 'text-sm'}">{summary}</span>
+		</span>
 	</button>
 	{#if open}
-		<div class="absolute top-full left-0 z-10 mt-1 w-full max-w-xs divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white px-4 shadow-xl">
+		<div class="absolute top-full left-0 z-10 mt-1 w-full max-w-xs divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white px-4 text-slate-900 shadow-xl">
 			{#each rows as r (r.label)}
 				<div class="flex items-center justify-between py-2">
 					<span class="text-sm font-semibold">{r.label}</span>

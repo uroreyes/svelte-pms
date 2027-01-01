@@ -11,7 +11,10 @@
 	import { CreateBooking } from '$lib/features/booking-engine/create-booking/contract';
 	import { SearchAvailability, type AvailabilityOffer, type AvailabilityView } from '$lib/features/booking-engine/search-availability/contract';
 	import { createBookingSession, RENEWED_MESSAGE } from '$lib/features/booking-engine/session.svelte';
+	import BookingSteps from '$lib/features/booking-engine/ui/BookingSteps.svelte';
+	import PageBand from '$lib/features/booking-engine/ui/PageBand.svelte';
 	import HoldTimer from '$lib/features/booking-engine/ui/HoldTimer.svelte';
+	import RemoveRoomDialog from '$lib/features/booking-engine/ui/RemoveRoomDialog.svelte';
 	import StaySummary from '$lib/features/booking-engine/ui/StaySummary.svelte';
 	import TransferInstructions from '$lib/features/booking-engine/ui/TransferInstructions.svelte';
 	import { cartDeposit, cartTotal, isSoldOut, loadDraft, resolveCart, saveDone, saveDraft, stepPath } from '$lib/features/booking-engine/wizard';
@@ -30,6 +33,11 @@
 	let pending = $state(true);
 	// svelte-ignore state_referenced_locally
 	const session = createBookingSession(data.slug);
+	/** Room the guest is asked to confirm removing: its place in `kept`. */
+	let removeAt = $state<number | null>(null);
+	let removing = $state(false);
+	let removeError = $state<ApiError | null>(null);
+	let removedMessage = $state('');
 	/** Browser check only: not stored and not sent. */
 	let agreed = $state(false);
 
@@ -39,6 +47,7 @@
 		draft.paymentChoice === 'BANK_TRANSFER' ? (transfer?.options.find((o) => o.channel === draft.transferChannel) ?? null) : null
 	);
 
+	const bandPhoto = $derived(data.hotel.photos[0] ? appPath(photoPath(data.slug, data.hotel.photos[0].id)) : null);
 	/** First room's photo, for the summary. */
 	const image = $derived.by(() => {
 		const type = data.hotel.roomTypes.find((t) => t.id === kept[0]?.roomTypeId);
@@ -63,10 +72,10 @@
 		return session.leave;
 	});
 
-	function backToHotel(notice: string) {
+	function backToRooms(notice: string) {
 		draft.notice = notice;
 		saveDraft(data.slug, draft);
-		return goto(appPath(stepPath(data.slug, 'hotel')), { replaceState: true });
+		return goto(appPath(stepPath(data.slug, 'rooms')), { replaceState: true });
 	}
 
 	/** Hold the rooms, then price them. Also runs on Retry and on Refresh after the hold expired. */
@@ -74,6 +83,8 @@
 		if (!draft.checkIn || !draft.checkOut) return; // the load guard already requires both
 		pending = true;
 		error = null;
+		removeAt = null;
+		removedMessage = '';
 		session.stop();
 		const hold = await session.hold(draft);
 		if (!hold) return;
@@ -100,11 +111,11 @@
 			if (soldOut) {
 				if (!(await session.hold(draft))) return;
 			}
-			await backToHotel(`${cart.dropped} room(s) are no longer available for these dates and were removed. Choose other dates or another room with Book now.`);
+			await backToRooms(`${cart.dropped} room(s) are no longer available for these dates and were removed. Choose other dates or another room.`);
 			return;
 		}
 		if (soldOut) {
-			await backToHotel(soldOut);
+			await backToRooms(soldOut);
 			return;
 		}
 		const options = r.data.property.transfer?.options ?? [];
@@ -114,10 +125,46 @@
 		view = r.data;
 	}
 
+	function askRemove(index: number) {
+		removeError = null;
+		removeAt = index;
+	}
+
+	/** Release the room first, then take it off the page: a failure leaves the booking as it was. */
+	async function removeRoom() {
+		const index = removeAt;
+		const offer = index === null ? undefined : kept[index];
+		if (!offer || removing || pending || session.booked) return;
+		removing = true;
+		removeError = null;
+		try {
+			const next = kept.filter((_, i) => i !== index);
+			const rooms = next.map((o) => ({ roomTypeId: o.roomTypeId, ratePlanId: o.ratePlanId }));
+			const hold = await session.hold(draft, rooms);
+			if (!hold) return;
+			if (!hold.ok && hold.error.code !== 'CONFLICT') {
+				removeError = hold.error;
+				return;
+			}
+			draft.rooms = rooms;
+			// The hold had run out and another room is gone too: check the whole booking again.
+			if (!hold.ok) return await load();
+			if (!next.length) return await backToRooms(`${offer.name} was removed. Choose a room to continue.`);
+			kept = next;
+			removeAt = null;
+			removedMessage = `${offer.name} was removed from your booking.`;
+			await tick();
+			// The button that had the focus is gone.
+			document.getElementById('stay-message')?.focus({ preventScroll: true });
+		} finally {
+			removing = false;
+		}
+	}
+
 	async function confirm(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
 		e.preventDefault();
 		const form = e.currentTarget;
-		if (!view || pending || session.booked) return;
+		if (!view || pending || removing || session.booked) return;
 		// `required` accepts blanks, the server does not: trim, then let the browser point at the empty field.
 		for (const key of ['firstName', 'lastName', 'email'] as const) draft.guest[key] = draft.guest[key].trim();
 		for (const key of ['name', 'address'] as const) draft.billing[key] = draft.billing[key].trim();
@@ -169,7 +216,7 @@
 			if (r.error.code === 'UNAUTHENTICATED') await goto(appPath(`/book/${data.slug}/account?next=checkout`), { invalidateAll: true, replaceState: true });
 			else if (typeof details?.bookedCode === 'string') await session.alreadyBooked(details.bookedCode);
 			else if (details?.expired) session.expire();
-			else if (isSoldOut(r.error)) await backToHotel(r.error.message);
+			else if (isSoldOut(r.error)) await backToRooms(r.error.message);
 			else {
 				error = r.error.code === 'NETWORK' ? { ...r.error, message: `We could not confirm whether your booking went through. Press ${paymentChoice === 'BANK_TRANSFER' ? 'Place booking' : 'Confirm booking'} again — you will not be booked twice.` } : r.error;
 				// Stale total or transfer option withdrawn: reload so the guest sees it before confirming again.
@@ -182,21 +229,21 @@
 
 <svelte:head><title>Checkout · {hotel.name}</title></svelte:head>
 
-<main class="bg-slate-50">
-	<div class="mx-auto max-w-5xl px-4 py-6 sm:px-8 sm:py-10">
-		<a class="inline-flex min-h-11 items-center text-sm text-brand-700 hover:underline" href={appPath(stepPath(data.slug, 'hotel'))}>← Change rooms or dates</a>
-		<div class="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-			<h1 class="text-3xl sm:text-4xl">Complete your booking</h1>
-			<div class="[&>p]:rounded-full [&>p]:bg-brand-100 [&>p]:px-4 [&>p]:py-2 [&>p]:font-semibold [&>p]:tabular-nums [&>p]:text-brand-700">
+<main class="flex-1 bg-slate-50">
+	<PageBand title="Complete your booking" image={bandPhoto} back={{ href: appPath(stepPath(data.slug, 'rooms')), label: 'Change rooms or dates' }}>
+		<div class="mt-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+			<BookingSteps current={1} />
+			<div class="[&>p]:rounded-full [&>p]:bg-(--sand) [&>p]:px-4 [&>p]:py-2 [&>p]:font-semibold [&>p]:tabular-nums [&>p]:text-brand-700">
 				<HoldTimer deadline={pending ? null : session.deadline} onrefresh={load} />
 			</div>
 		</div>
-
+	</PageBand>
+	<div class="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-10">
 		{#if session.renewed}<p role="status" class="mb-4 rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">{RENEWED_MESSAGE}</p>{/if}
 
 		{#if view}
-			<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-				<div class="min-w-0 lg:order-last">
+			<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-8">
+				<div class="min-w-0 lg:sticky lg:top-6 lg:order-last">
 					<StaySummary
 						hotelName={hotel.name}
 						offers={kept}
@@ -209,12 +256,15 @@
 						checkInTime={hotel.checkInTime}
 						checkOutTime={hotel.checkOutTime}
 						importantInfo={hotel.importantInfo}
+						message={removedMessage}
+						disabled={pending || removing || session.booked}
+						onremove={askRemove}
 					/>
 				</div>
 				<form onsubmit={confirm} class="min-w-0">
 					<fieldset class="min-w-0 space-y-4" disabled={pending || session.booked}>
 						<section class="card grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
-							<h2 class="text-xl sm:col-span-2">Who’s staying</h2>
+							<h2 class="text-2xl sm:col-span-2">Who’s staying</h2>
 							<div><label class="label" for="g-fn">First name</label><input id="g-fn" class="input min-h-11 text-base" bind:value={draft.guest.firstName} required maxlength="60" autocomplete="given-name" /></div>
 							<div><label class="label" for="g-ln">Last name</label><input id="g-ln" class="input min-h-11 text-base" bind:value={draft.guest.lastName} required maxlength="60" autocomplete="family-name" /></div>
 							<div><label class="label" for="g-em">Email</label><input id="g-em" class="input min-h-11 text-base" type="email" pattern="[^@\s]+@[^@\s]+\.[^@\s]+" title="Enter an address like name@example.com" bind:value={draft.guest.email} required maxlength="254" autocomplete="email" /></div>
@@ -223,7 +273,7 @@
 						</section>
 
 						<section class="card space-y-4 p-5 sm:p-6">
-							<h2 class="text-xl">Billing</h2>
+							<h2 class="text-2xl">Billing</h2>
 							<div><label class="label" for="b-ad">Billing address</label><textarea id="b-ad" class="input text-base" rows="2" bind:value={draft.billing.address} required maxlength="400" autocomplete="billing street-address"></textarea></div>
 							<label class="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" class="h-5 w-5 accent-brand-600" bind:checked={sameName} /> Bill to the guest named above</label>
 							{#if !sameName}
@@ -299,3 +349,7 @@
 		{/if}
 	</div>
 </main>
+
+{#if removeAt !== null && kept[removeAt]}
+	<RemoveRoomDialog offer={kept[removeAt]!} last={kept.length === 1} busy={removing} error={removeError} onremove={removeRoom} onclose={() => (removeAt = null)} />
+{/if}

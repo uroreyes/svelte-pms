@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { query } from '$lib/shared/cqrs/contract';
+import type { BannerContent } from '$lib/shared/domain/banner';
 import type { PhotoRef } from '$lib/shared/domain/photo';
 
 export interface HotelView {
@@ -19,6 +20,8 @@ export interface HotelView {
 		petPolicy: string;
 		bookingTerms: string;
 	};
+	/** Null unless Setup has it switched on. */
+	banner: BannerContent | null;
 	/** Hotel gallery; room photos are on their room type. */
 	photos: PhotoRef[];
 	roomTypes: {

@@ -21,6 +21,10 @@ export const getBookingCalendar: PublicQueryHandler<typeof GetBookingCalendar> =
 	const types = await db.select().from(roomType).where(and(eq(roomType.propertyId, p.id), input.roomTypeId ? eq(roomType.id, input.roomTypeId) : undefined));
 	if (input.roomTypeId && types.length === 0) throw notFound('Room type');
 	const [inventory, plans] = await Promise.all([readInventory(db, p.id, from, end, undefined, { excludeHoldId: input.holdId }), plansForTypes(db, p.id, types)]);
+	if (input.ratePlanId) {
+		for (const [typeId, list] of plans) plans.set(typeId, list.filter((x) => x.id === input.ratePlanId));
+		if (![...plans.values()].some((list) => list.length)) throw notFound('Rate plan');
+	}
 	const planDays = await loadPlanDays(db, [...plans.values()].flat().map((x) => x.id), from, end);
 
 	const days: CalendarDay[] = nightsOf(from, end).map((date, i) => {
@@ -28,7 +32,7 @@ export const getBookingCalendar: PublicQueryHandler<typeof GetBookingCalendar> =
 			const day = inventory.get(t.id)?.[i];
 			// minLos is reported, not enforced: a one-night evaluation would reject any day with minLos > 1.
 			if (!day || !evaluateStay([{ ...day, minLos: null }], [date]).bookable) return [];
-			const party = { adults: Math.min(2, t.maxOccupancy), children: 0 };
+			const party = { adults: input.adults ?? Math.min(2, t.maxOccupancy), children: input.children };
 			return (plans.get(t.id) ?? []).flatMap((plan) => {
 				const planDay = (planDays.get(plan.id ?? '') ?? NO_DAYS).get(date);
 				if (planDay?.isClosed) return [];

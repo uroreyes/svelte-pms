@@ -1,12 +1,13 @@
 import { asc, desc, eq } from 'drizzle-orm';
-import { catalogItem, paymentQr, photo, ratePlan, roomType, roomUnit, taxRule } from '$lib/server/db/schema';
+import { catalogItem, paymentQr, banner, photo, ratePlan, roomType, roomUnit, taxRule } from '$lib/server/db/schema';
 import type { QueryHandler } from '$lib/server/cqrs/execute';
 import { loadProperty } from '$lib/server/domain/property';
 import type { ChargeCategory, TransferChannel } from '$lib/shared/domain/enums';
+import { EMPTY_BANNER } from '$lib/shared/domain/banner';
 import type { GetSetup } from './contract';
 
 export const getSetup: QueryHandler<typeof GetSetup> = async (_input, { db, actor }) => {
-	const [p, types, units, catalog, plans, taxes, photos, qrs] = await Promise.all([
+	const [p, types, units, catalog, plans, taxes, photos, qrs, [ban]] = await Promise.all([
 		loadProperty(db, actor.propertyId),
 		db.select().from(roomType).where(eq(roomType.propertyId, actor.propertyId)).orderBy(asc(roomType.name)),
 		db.select().from(roomUnit).where(eq(roomUnit.propertyId, actor.propertyId)).orderBy(asc(roomUnit.roomNumber)),
@@ -20,7 +21,12 @@ export const getSetup: QueryHandler<typeof GetSetup> = async (_input, { db, acto
 			.where(eq(photo.propertyId, actor.propertyId))
 			.orderBy(asc(photo.sortOrder), asc(photo.createdAt)),
 		// Never select paymentQr.bytes here.
-		db.select({ id: paymentQr.id, channel: paymentQr.channel }).from(paymentQr).where(eq(paymentQr.propertyId, actor.propertyId))
+		db.select({ id: paymentQr.id, channel: paymentQr.channel }).from(paymentQr).where(eq(paymentQr.propertyId, actor.propertyId)),
+		// Never select banner.bytes here.
+		db
+			.select({ enabled: banner.enabled, headline: banner.headline, body: banner.body, buttonLabel: banner.buttonLabel, imageId: banner.imageId })
+			.from(banner)
+			.where(eq(banner.propertyId, actor.propertyId))
 	]);
 	const gallery = (roomTypeId: string | null) => photos.filter((ph) => ph.roomTypeId === roomTypeId).map(({ id, alt }) => ({ id, alt }));
 	const qrId = (channel: TransferChannel) => qrs.find((q) => q.channel === channel)?.id ?? null;
@@ -46,7 +52,8 @@ export const getSetup: QueryHandler<typeof GetSetup> = async (_input, { db, acto
 			petPolicy: p.petPolicy,
 			bookingTerms: p.bookingTerms,
 			holdMinutes: p.holdMinutes,
-			photos: gallery(null)
+			photos: gallery(null),
+			banner: ban ?? EMPTY_BANNER
 		},
 		roomTypes: types.map((t) => ({
 			id: t.id,

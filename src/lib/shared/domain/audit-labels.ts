@@ -45,6 +45,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'setup.createRoomUnit': 'Room created',
 	'setup.deletePaymentQr': 'Payment QR removed',
 	'setup.deletePhoto': 'Photo deleted',
+	'setup.updateBanner': 'Hotel banner changed',
 	'setup.updatePhoto': 'Photo changed',
 	'setup.updatePropertySettings': 'Property settings changed',
 	'setup.updateRoomType': 'Room type changed',

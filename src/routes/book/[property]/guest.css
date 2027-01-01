@@ -1,31 +1,109 @@
-/* Guest booking pages only: the staff app keeps the theme in app.css. */
+/*
+ * Guest booking pages only: the staff app keeps the theme in app.css.
+ * Look: deep green, sand and warm paper. Sand is for buttons and icons on green; bronze is its readable form on paper.
+ */
 .guest {
-	--color-brand-50: #eef6f5;
-	--color-brand-100: #d5e9e7;
-	--color-brand-500: #1d7a78;
-	--color-brand-600: #0f5257;
-	--color-brand-700: #0a3d41;
+	--color-brand-50: #f0f4f0;
+	--color-brand-100: #dbe5dd;
+	--color-brand-500: #4d6b5a;
+	--color-brand-600: #233329;
+	--color-brand-700: #18251d;
+	/* The neutrals warm up with the paper, so shared parts need no changes. */
+	--color-slate-50: #faf6f3;
+	--color-slate-100: #f2ece6;
+	--color-slate-200: #e6ddd3;
+	--color-slate-300: #cfc4b7;
+	--color-slate-400: #978c80;
+	--color-slate-500: #6d645a;
+	--color-slate-600: #575047;
+	--color-slate-700: #403b34;
+	--color-slate-800: #2c2a25;
+	--color-slate-900: #1d2420;
+	--sand: #e0c3a1;
+	--sand-hover: #ecd6bb;
+	--bronze: #8a5a2b;
+	--paper: #fefdfb;
 	--font-sans: 'Karla Variable', ui-sans-serif, system-ui, sans-serif;
-	background: #fff;
+	--font-serif: 'Newsreader Variable', Georgia, serif;
+	--font-script: 'Sacramento', 'Snell Roundhand', cursive;
+	background: var(--paper);
+	color: var(--color-slate-900);
 	font-family: var(--font-sans);
 }
 
 .guest h1,
 .guest h2,
 .guest h3 {
-	font-family: 'Newsreader Variable', Georgia, serif;
+	font-family: var(--font-serif);
 	font-weight: 500;
 	letter-spacing: -0.01em;
 }
 
-.guest .btn-primary,
-.guest .btn-secondary {
-	border-radius: 0.25rem;
+.guest :is(h1, h2, h3):not([class*='leading-']) {
+	line-height: 1.15;
 }
 
-.guest .btn-primary {
+.guest :focus-visible {
+	outline: 2px solid var(--bronze);
+	outline-offset: 2px;
+}
+
+.guest .bg-brand-600 :focus-visible,
+.guest .bg-brand-700 :focus-visible {
+	outline-color: var(--sand);
+}
+
+/* Dialogs opened from a green area are paper again. */
+.guest dialog {
+	color: var(--color-slate-900);
+}
+
+.guest dialog :focus-visible {
+	outline-color: var(--bronze);
+}
+
+.guest .btn-primary,
+.guest .btn-secondary,
+.guest .btn-sand {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
 	min-height: 2.75rem;
+	border-radius: 0.25rem;
 	padding-inline: 1.25rem;
+	font-size: 0.9375rem;
+	font-weight: 600;
+	transition: background-color 150ms;
+}
+
+.guest .btn-secondary {
+	border-color: var(--color-brand-600);
+	background: transparent;
+	color: var(--color-brand-600);
+}
+
+.guest .btn-secondary:hover:not(:disabled) {
+	background: var(--color-brand-50);
+}
+
+.guest .btn-sand {
+	background: var(--sand);
+	color: var(--color-brand-700);
+}
+
+.guest .btn-sand:hover {
+	background: var(--sand-hover);
+}
+
+.guest .btn-sand:disabled {
+	cursor: progress;
+	opacity: 0.7;
+}
+
+/* Square icon buttons, such as the calendar arrows. */
+.guest .btn-secondary.p-0 {
+	min-height: 0;
+	padding: 0;
 }
 
 .guest .label {
@@ -35,9 +113,16 @@
 	color: var(--color-slate-700);
 }
 
-.guest .card {
+.guest .input {
+	min-height: 2.75rem;
 	border-radius: 0.25rem;
-	box-shadow: none;
+	border-color: var(--color-slate-400);
+	font-size: 1rem;
+}
+
+.guest .card {
+	border-radius: 0.5rem;
+	box-shadow: 0 1px 3px rgb(35 51 41 / 0.06);
 }
 
 .guest h2.font-semibold {
@@ -45,7 +130,7 @@
 }
 
 .guest legend {
-	font-family: 'Newsreader Variable', Georgia, serif;
+	font-family: var(--font-serif);
 	font-size: 1.25rem;
 	font-weight: 500;
 }

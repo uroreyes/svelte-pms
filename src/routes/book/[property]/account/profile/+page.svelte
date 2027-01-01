@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import { enhance } from '$app/forms';
+	import PageBand from '$lib/features/booking-engine/ui/PageBand.svelte';
 	import Tabs from '$lib/features/booking-engine/ui/Tabs.svelte';
 	import { loadDraft, saveDraft } from '$lib/features/booking-engine/wizard';
 
@@ -39,14 +40,13 @@
 <svelte:head><title>My profile · {data.hotel.property.name}</title></svelte:head>
 
 {#if data.account}
-	<main class="min-h-[calc(100dvh-3rem)] bg-slate-50">
-		<div class="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-8 sm:py-10">
-			<h1 class="text-3xl sm:text-4xl">My profile</h1>
-
+	<main class="flex-1 bg-slate-50">
+		<PageBand title="My profile" />
+		<div class="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-8 sm:py-10">
 			<Tabs label="Profile sections" {tabs} bind:active={tab} />
 
 			<!-- Both forms stay mounted, so switching tabs keeps what was typed. -->
-			<form method="POST" action="?/profile" use:enhance={submit} class="card space-y-4 p-5" hidden={tab !== 'profile'}>
+			<form method="POST" action="?/profile" use:enhance={submit} class="card max-w-3xl space-y-4 p-5 sm:p-6" hidden={tab !== 'profile'}>
 				<div class="grid gap-4 sm:grid-cols-2">
 					<div><label class="label" for="p-fn">First name</label><input class="input" id="p-fn" name="firstName" value={data.account.firstName} autocomplete="given-name" required maxlength="60" pattern=".*\S.*" title="Enter a name" /></div>
 					<div><label class="label" for="p-ln">Last name</label><input class="input" id="p-ln" name="lastName" value={data.account.lastName} autocomplete="family-name" required maxlength="60" pattern=".*\S.*" title="Enter a name" /></div>
@@ -59,7 +59,7 @@
 				<button class="btn-primary" disabled={pending !== ''}>{pending === '?/profile' ? 'Saving…' : 'Save profile'}</button>
 			</form>
 
-			<form method="POST" action="?/password" use:enhance={submit} class="card space-y-4 p-5" hidden={tab !== 'password'}>
+			<form method="POST" action="?/password" use:enhance={submit} class="card max-w-3xl space-y-4 p-5 sm:p-6" hidden={tab !== 'password'}>
 				<input type="email" value={data.account.email} autocomplete="username" hidden readonly />
 				<div><label class="label" for="c-pw">Current password</label><input class="input" id="c-pw" name="currentPassword" type="password" autocomplete="current-password" required maxlength="200" /></div>
 				<div><label class="label" for="n-pw">New password (at least 8 characters)</label><input class="input" id="n-pw" name="newPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="200" /></div>

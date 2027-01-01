@@ -1,3 +1,4 @@
+import type { BannerContent } from '$lib/shared/domain/banner';
 import { z } from 'zod';
 import { query } from '$lib/shared/cqrs/contract';
 import type { ChargeCategory, HousekeepingStatus, RateAdjustment, RoomPostingMode, TaxKind, TaxScope, TransferChannel } from '$lib/shared/domain/enums';
@@ -27,6 +28,7 @@ export interface SetupView {
 		bookingTerms: string;
 		holdMinutes: number;
 		/** Hotel gallery, in display order. */
+		banner: BannerContent & { enabled: boolean };
 		photos: PhotoRef[];
 	};
 	roomTypes: {

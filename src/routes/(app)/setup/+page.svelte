@@ -4,6 +4,7 @@
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import { UpdatePropertySettings } from '$lib/features/setup/update-property-settings/contract';
 	import PhotoManager from '$lib/features/setup/upload-photo/PhotoManager.svelte';
+	import BannerForm from '$lib/features/setup/update-banner/BannerForm.svelte';
 	import PaymentQrManager from '$lib/features/setup/upload-payment-qr/PaymentQrManager.svelte';
 
 	let { data } = $props();
@@ -95,4 +96,9 @@
 <section class="card mt-4 max-w-3xl p-4">
 	<h2 class="mb-3 font-semibold">Hotel photos</h2>
 	<PhotoManager slug={data.setup.property.slug} roomTypeId={null} photos={data.setup.property.photos} />
+</section>
+
+<section class="card mt-4 max-w-3xl p-4">
+	<h2 class="mb-3 font-semibold">Booking page banner</h2>
+	<BannerForm slug={data.setup.property.slug} banner={data.setup.property.banner} />
 </section>

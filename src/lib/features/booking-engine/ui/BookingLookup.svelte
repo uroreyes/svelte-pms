@@ -68,7 +68,7 @@
 	<button type="button" class="btn-secondary mt-4 min-h-11" onclick={() => { booking = null; paying = false; }}>Look up another booking</button>
 {:else}
 	<div class="mx-auto max-w-lg">
-		<form onsubmit={lookup} class="card space-y-3 p-4">
+		<form onsubmit={lookup} class="card space-y-4 p-5 sm:p-6">
 			<div><label class="label" for="c-code">Confirmation code</label><input id="c-code" class="input font-mono uppercase" bind:value={code} required maxlength="12" /></div>
 			<div><label class="label" for="c-ln">Last name</label><input id="c-ln" class="input" bind:value={lastName} required maxlength="60" /></div>
 			<ErrorNote {error} />

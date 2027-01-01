@@ -15,7 +15,10 @@
 		image,
 		checkInTime,
 		checkOutTime,
-		importantInfo
+		importantInfo,
+		message = '',
+		disabled = false,
+		onremove
 	}: {
 		hotelName: string;
 		offers: AvailabilityOffer[];
@@ -29,6 +32,11 @@
 		checkInTime: string | null;
 		checkOutTime: string | null;
 		importantInfo: string | null;
+		/** What just changed, e.g. a removed room. */
+		message?: string;
+		disabled?: boolean;
+		/** The guest pressed the x beside this room. */
+		onremove: (index: number) => void;
 	} = $props();
 
 	const money = (c: number) => formatMoney(c, currency);
@@ -37,7 +45,7 @@
 </script>
 
 <aside class="card overflow-hidden text-sm">
-	{#if image}<img src={image.src} alt={image.alt} class="h-36 w-full object-cover sm:h-48 lg:h-40" />{/if}
+	{#if image}<img src={image.src} alt={image.alt} class="hidden w-full object-cover sm:block sm:h-48" />{/if}
 	<div class="space-y-4 p-5">
 		<div>
 			<h2 class="text-xl">Your stay</h2>
@@ -55,11 +63,15 @@
 		</div>
 		<p>{count(nights, 'night')} · {count(offers.length, 'room')} · {count(party.adults, 'adult')}{party.children ? `, ${count(party.children, 'child', 'children')}` : ''}{offers.length > 1 ? ' per room' : ''}</p>
 
+		<p id="stay-message" role="status" tabindex="-1" class={message ? 'rounded bg-amber-50 px-3 py-2 text-amber-900 outline-none' : 'sr-only'}>{message}</p>
 		<ul class="space-y-3">
 			{#each offers as o, i (i)}
-				<li>
+				<li class="relative pl-9">
+					<button type="button" class="absolute -top-1.5 -left-2.5 grid size-10 place-items-center rounded-full text-slate-500 enabled:hover:bg-slate-100 enabled:hover:text-rose-700 disabled:cursor-not-allowed disabled:text-slate-300" title="Remove" aria-label="Remove room {i + 1}: {o.name}, {o.plan.name}" {disabled} onclick={() => onremove(i)}>
+						<svg aria-hidden="true" class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
+					</button>
 					<div class="flex items-baseline justify-between gap-3">
-						<h3 class="text-lg">{o.name}</h3>
+						<h3 class="min-w-0 text-lg break-words">{o.name}</h3>
 						<p class="font-semibold">{money(o.quote.totalCents)}</p>
 					</div>
 					<p class="text-slate-600">

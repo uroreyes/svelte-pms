@@ -2,13 +2,15 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { DB } from './db/client';
-import { property, ratePlan, ratePlanDaily, roomInventoryDaily, roomType } from './db/schema';
+import { property, ratePlan, ratePlanDaily, roomInventoryDaily, roomType, taxRule } from './db/schema';
 import { executePublicCommand, executePublicQuery } from './cqrs/execute';
 import { DomainError } from './cqrs/errors';
 import { guest, makeProperty, NOW, openTestDb, TEST_DB_URL, TODAY, type Fixture } from './testkit';
 import { addDays } from '$lib/shared/domain/dates';
 import { GetBookingCalendar } from '$lib/features/booking-engine/get-calendar/contract';
 import { getBookingCalendar } from '$lib/features/booking-engine/get-calendar/handler.server';
+import { SearchAvailability } from '$lib/features/booking-engine/search-availability/contract';
+import { searchAvailability } from '$lib/features/booking-engine/search-availability/handler.server';
 import { CreateBooking } from '$lib/features/booking-engine/create-booking/contract';
 import { createBooking } from '$lib/features/booking-engine/create-booking/handler.server';
 
@@ -170,5 +172,50 @@ describe.skipIf(!TEST_DB_URL)('booking calendar (integration)', () => {
 			expect(await dayOf(f, DATE)).toEqual(shut(DATE));
 			expect(await dayOf(f, NEXT)).toEqual(open(NEXT, 8000));
 		});
+	});
+
+	describe('one chosen rate', () => {
+		const ask = (f: Fixture, over: { roomTypeId?: string; ratePlanId?: string; adults?: number; children?: number }) =>
+			executePublicQuery(GetBookingCalendar, getBookingCalendar, { property: f.slug, from: DATE, ...over }, { db, now: NOW });
+
+		it('shows the nightly prices the search charges for that rate and party, holiday price included', async () => {
+			const f = await makeProperty(db, [['Std', 10000, 1]]);
+			const roomTypeId = f.types[0]!.id;
+			const flex = await addPlan(f, 0, 'Flex', { includedOccupancy: 2, extraAdultCents: 1500, extraChildCents: 500 });
+			await addPlan(f, 0, 'Saver', { adjustmentKind: 'FIXED', adjustmentValue: -2000 });
+			await db.insert(ratePlanDaily).values({ ratePlanId: flex, date: NEXT, rateOverrideCents: 18000 });
+			for (const [party, prices] of [[{ adults: 2, children: 0 }, [10000, 18000]], [{ adults: 3, children: 1 }, [12000, 20000]]] as const) {
+				const { days } = await ask(f, { roomTypeId, ratePlanId: flex, ...party });
+				expect(days.slice(0, 2).map((d) => d.fromCents)).toEqual(prices);
+				const view = await executePublicQuery(SearchAvailability, searchAvailability, { property: f.slug, checkIn: DATE, checkOut: addDays(DATE, 2), ...party }, { db, now: NOW });
+				expect(view.offers.find((o) => o.ratePlanId === flex)!.quote.nights.map((n) => n.rateCents)).toEqual(prices);
+			}
+		});
+
+		it('is closed when that rate is not sold, even if another rate is', async () => {
+			const f = await makeProperty(db, [['Std', 10000, 1]]);
+			const flex = await addPlan(f, 0, 'Flex');
+			await addPlan(f, 0, 'Saver');
+			await db.insert(ratePlanDaily).values({ ratePlanId: flex, date: DATE, isClosed: true });
+			expect((await ask(f, { roomTypeId: f.types[0]!.id, ratePlanId: flex })).days[0]).toEqual(shut(DATE));
+		});
+
+		it('reports a rate of another hotel or room type as not found', async () => {
+			const [f, other] = [await twoTypes(), await twoTypes()];
+			const foreign = await addPlan(other, 0, 'Flex');
+			const dear = await addPlan(f, 1, 'Flex');
+			expect(await code(ask(f, { ratePlanId: foreign }))).toBe('NOT_FOUND');
+			expect(await code(ask(f, { roomTypeId: f.types[0]!.id, ratePlanId: dear }))).toBe('NOT_FOUND');
+		});
+	});
+
+	it('lists only the taxes that are charged on rooms', async () => {
+		const f = await makeProperty(db, [['Std', 10000, 1]]);
+		await db.insert(taxRule).values([
+			{ propertyId: f.propertyId, name: 'VAT', kind: 'PERCENT', rateBp: 1200, appliesTo: 'ALL' },
+			{ propertyId: f.propertyId, name: 'Service charge', kind: 'PERCENT', rateBp: 1000, appliesTo: 'POS' }
+		]);
+		const view = await executePublicQuery(SearchAvailability, searchAvailability, { property: f.slug, checkIn: DATE, checkOut: NEXT }, { db, now: NOW });
+		expect(view.property.taxNotes).toEqual(['VAT 12%']);
 	});
 });

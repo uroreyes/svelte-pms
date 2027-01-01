@@ -3,6 +3,7 @@
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import { enhance } from '$app/forms';
 	import { appPath } from '$lib/shared/paths';
+	import PageBand from '$lib/features/booking-engine/ui/PageBand.svelte';
 
 	let { form, params } = $props();
 	let token = $state('');
@@ -27,8 +28,9 @@
 <svelte:window onhashchange={readToken} />
 <svelte:head><title>Confirm your email</title></svelte:head>
 
-<main class="mx-auto max-w-lg space-y-4 p-4 sm:p-8">
-	<h1 class="text-xl font-semibold">Confirm your email</h1>
+<main class="flex-1 bg-slate-50">
+	<PageBand title="Confirm your email" />
+	<div class="mx-auto max-w-lg space-y-4 px-4 py-6 sm:px-8 sm:py-10">
 	{#if form?.done}
 		<p role="status" class="text-sm text-emerald-800">{form.message}</p>
 	{:else}
@@ -46,4 +48,5 @@
 		{/if}
 	{/if}
 	<p class="text-sm"><a class="text-brand-700 hover:underline" href={appPath(`/book/${params.property}/account`)}>Go to my account</a></p>
+	</div>
 </main>
