@@ -23,7 +23,7 @@
 		checkIn={done.checkIn}
 		checkOut={done.checkOut}
 		nights={done.nights}
-		rooms={done.booking.rooms.map((r, i) => ({ code: r.confirmationCode, name: done.rooms[i]?.name, planName: done.rooms[i]?.planName, totalCents: r.totalCents }))}
+		rooms={done.booking.rooms.map((r, i) => ({ code: r.confirmationCode, name: done.rooms[i]?.name, planName: done.rooms[i]?.planName, nights: done.rooms[i]?.nights, totalCents: r.totalCents }))}
 		totalCents={done.booking.totalCents}
 		currency={done.currency}
 		paymentChoice={done.paymentChoice}

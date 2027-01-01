@@ -8,6 +8,7 @@
 	import { createAction } from '$lib/shared/ui/action.svelte';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import PageHeader from '$lib/shared/ui/PageHeader.svelte';
+	import PriceBreakdown from '$lib/shared/ui/PriceBreakdown.svelte';
 	import StatusBadge from '$lib/shared/ui/StatusBadge.svelte';
 	import { AssignRoom } from '$lib/features/reservations/assign-room/contract';
 	import { CancelReservation } from '$lib/features/reservations/cancel-reservation/contract';
@@ -80,6 +81,7 @@
 			<div><div class="label">Quoted total</div><div class="text-sm">{money(r.quotedTotalCents)}</div>{#if r.depositCents}<div class="text-xs text-slate-500">Deposit {money(r.depositCents)} · {r.depositReference ?? ''}</div>{/if}</div>
 			<div class="sm:col-span-2"><div class="label">Contact</div><div class="text-sm">{g.email ?? '—'} · {g.phone ?? '—'}</div></div>
 			<div class="sm:col-span-2"><div class="label">ID document</div><div class="text-sm">{g.idDocumentType ? `${g.idDocumentType} ${g.idDocumentMasked}` : 'Not captured'}</div></div>
+			<div class="text-sm sm:col-span-4"><div class="label">Price</div><PriceBreakdown nights={r.nightRates} totalCents={r.quotedTotalCents} currency={data.detail.currency} /></div>
 			{#if r.booking}
 				<div class="sm:col-span-4"><div class="label">Group booking {r.booking.code}</div><div class="flex flex-wrap gap-2 text-sm">{#each r.booking.rooms as b (b.id)}<a href={appPath(`/reservations/${b.id}`)} class="rounded border px-2 py-0.5 {b.id === r.id ? 'border-brand-500 bg-brand-50' : 'border-slate-200 hover:bg-slate-50'}">{b.confirmationCode} · {b.roomTypeName} · {b.status.replace('_', ' ').toLowerCase()}</a>{/each}</div></div>
 			{/if}

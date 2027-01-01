@@ -20,6 +20,7 @@
 	const booking = createRoomBooking({
 		slug: data.slug,
 		today: data.hotel.today,
+		roomTypes: data.hotel.roomTypes,
 		loggedIn: () => data.account !== null,
 		reveal: () => document.getElementById('rates-title')?.scrollIntoView({ block: 'nearest' })
 	});

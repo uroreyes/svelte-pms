@@ -158,8 +158,13 @@ export const roomType = pgTable(
 			.references(() => property.id),
 		name: text('name').notNull(),
 		baseRateCents: integer('base_rate_cents').notNull(),
-		baseOccupancy: integer('base_occupancy').notNull().default(2),
-		maxOccupancy: integer('max_occupancy').notNull(),
+		// Defaults are literals (drizzle-kit does not resolve $lib); they mirror OCCUPANCY_DEFAULTS in shared/domain/occupancy.ts.
+		baseOccupancy: integer('base_occupancy').notNull().default(4),
+		maxOccupancy: integer('max_occupancy').notNull().default(6),
+		/** Null = no separate adult limit beyond maxOccupancy. */
+		maxAdults: integer('max_adults'),
+		/** Null = no separate child limit beyond maxOccupancy. */
+		maxChildren: integer('max_children'),
 		amenities: text('amenities').array().notNull().default(sql`'{}'::text[]`),
 		description: text('description').notNull().default(''),
 		bedType: text('bed_type').notNull().default(''),
@@ -170,6 +175,10 @@ export const roomType = pgTable(
 		uniqueIndex('room_type_property_name_uq').on(t.propertyId, t.name),
 		nonNegative('room_type_base_rate_nn', t.baseRateCents),
 		check('room_type_occupancy_ck', sql`${t.baseOccupancy} >= 1 AND ${t.maxOccupancy} >= ${t.baseOccupancy}`),
+		check(
+			'room_type_caps_ck',
+			sql`(${t.maxAdults} IS NULL OR ${t.maxAdults} BETWEEN 1 AND ${t.maxOccupancy}) AND (${t.maxChildren} IS NULL OR ${t.maxChildren} BETWEEN 0 AND ${t.maxOccupancy})`
+		),
 		check('room_type_size_ck', sql`${t.sizeSqm} IS NULL OR ${t.sizeSqm} > 0`)
 	]
 );
@@ -426,9 +435,25 @@ export const reservationNight = pgTable(
 			.notNull()
 			.references(() => reservation.id, { onDelete: 'cascade' }),
 		date: day('date').notNull(),
-		rateCents: integer('rate_cents').notNull()
+		/** All-in nightly price: the source of truth. */
+		rateCents: integer('rate_cents').notNull(),
+		/** Null on nights booked before 0015. The *Cents of extras are per guest. */
+		baseCents: integer('base_cents'),
+		extraAdults: integer('extra_adults'),
+		extraAdultCents: integer('extra_adult_cents'),
+		extraChildren: integer('extra_children'),
+		extraChildCents: integer('extra_child_cents')
 	},
-	(t) => [primaryKey({ columns: [t.reservationId, t.date] }), index('reservation_night_date_idx').on(t.date)]
+	(t) => [
+		primaryKey({ columns: [t.reservationId, t.date] }),
+		index('reservation_night_date_idx').on(t.date),
+		check(
+			'reservation_night_breakdown_ck',
+			sql`num_nonnulls(${t.baseCents}, ${t.extraAdults}, ${t.extraAdultCents}, ${t.extraChildren}, ${t.extraChildCents}) IN (0, 5)
+				AND (${t.baseCents} IS NULL OR (${t.baseCents} >= 0 AND ${t.extraAdults} >= 0 AND ${t.extraAdultCents} >= 0 AND ${t.extraChildren} >= 0 AND ${t.extraChildCents} >= 0
+					AND ${t.baseCents} + ${t.extraAdults} * ${t.extraAdultCents} + ${t.extraChildren} * ${t.extraChildCents} = ${t.rateCents}))`
+		)
+	]
 );
 
 export const roomBlock = pgTable(
@@ -686,7 +711,8 @@ export const ratePlan = pgTable(
 		description: text('description').notNull().default(''),
 		adjustmentKind: rateAdjustment('adjustment_kind').notNull().default('NONE'),
 		adjustmentValue: integer('adjustment_value').notNull().default(0),
-		includedOccupancy: integer('included_occupancy').notNull(),
+		// Default mirrors OCCUPANCY_DEFAULTS.included (shared/domain/occupancy.ts).
+		includedOccupancy: integer('included_occupancy').notNull().default(4),
 		extraAdultCents: integer('extra_adult_cents').notNull().default(0),
 		extraChildCents: integer('extra_child_cents').notNull().default(0),
 		refundable: boolean('refundable').notNull().default(true),

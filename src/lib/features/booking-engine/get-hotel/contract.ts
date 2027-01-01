@@ -31,6 +31,8 @@ export interface HotelView {
 		bedType: string;
 		sizeSqm: number | null;
 		maxOccupancy: number;
+		maxAdults: number | null;
+		maxChildren: number | null;
 		amenities: string[];
 		photos: PhotoRef[];
 	}[];

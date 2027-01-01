@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { query } from '$lib/shared/cqrs/contract';
 import { id } from '$lib/shared/cqrs/schemas';
 import type { BookingPaymentChoice, HousekeepingStatus, ReservationSource, ReservationStatus, TransferChannel } from '$lib/shared/domain/enums';
+import type { NightRate } from '$lib/shared/domain/money';
+import type { ExtraTerms } from '$lib/shared/domain/pricing';
 
 export interface ReservationDetailView {
 	businessDate: string;
@@ -15,6 +17,8 @@ export interface ReservationDetailView {
 		checkIn: string;
 		checkOut: string;
 		nights: number;
+		/** Booked price per night, by date. */
+		nightRates: NightRate[];
 		adults: number;
 		children: number;
 		quotedTotalCents: number;
@@ -53,7 +57,14 @@ export interface ReservationDetailView {
 	};
 	rooms: { id: string; roomNumber: string; housekeepingStatus: HousekeepingStatus; ready: boolean; free: boolean }[];
 	/** For modify-reservation. */
-	roomTypes: { id: string; name: string; maxOccupancy: number; plans: { id: string | null; name: string }[] }[];
+	roomTypes: {
+		id: string;
+		name: string;
+		maxOccupancy: number;
+		maxAdults: number | null;
+		maxChildren: number | null;
+		plans: ({ id: string | null; name: string } & ExtraTerms)[];
+	}[];
 	/** For in-house room moves: every room, free from today until departure. */
 	moveTargets: { id: string; roomNumber: string; roomTypeName: string; housekeepingStatus: HousekeepingStatus; ready: boolean; free: boolean }[];
 	checkInBlockers: string[];

@@ -19,6 +19,7 @@
 	const booking = createRoomBooking({
 		slug: data.slug,
 		today: data.hotel.today,
+		roomTypes: data.hotel.roomTypes,
 		loggedIn: () => data.account !== null,
 		reveal(focus) {
 			const summary = document.getElementById('results');
@@ -37,7 +38,7 @@
 	<a class="inline-flex min-h-11 items-center text-sm text-brand-700 underline-offset-4 hover:underline" href={appPath(stepPath(data.slug, 'hotel'))}>← Hotel page</a>
 	<h1 class="text-4xl text-balance sm:text-5xl">Available rooms</h1>
 	<div id="stay" class="-mx-4 mt-6 scroll-mt-4 sm:-mx-8 lg:mx-0">
-		<StayBar today={hotel.today} bind:stay={booking.stay} maxRooms={Math.max(1, 5 - booking.cart.length)} busy={booking.busy} oncheck={booking.checkStay} />
+		<StayBar today={hotel.today} bind:stay={booking.stay} maxRooms={Math.max(1, 5 - booking.cart.length)} limits={booking.limits} busy={booking.busy} oncheck={booking.checkStay} />
 	</div>
 
 	<div id="results" tabindex="-1" class="mt-6 scroll-my-4 space-y-3 outline-none">

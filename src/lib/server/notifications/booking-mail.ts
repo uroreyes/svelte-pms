@@ -2,13 +2,14 @@
  * Booking mails to the guest account and the hotel payment inbox. Call only after the transaction has committed.
  * Text holds server and staff data only: never guest-typed values. Never log addresses, bodies or links.
  */
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { formatDate } from '$lib/shared/domain/dates';
 import { TRANSFER_CHANNEL_LABEL } from '$lib/shared/domain/enums';
 import { formatMoney } from '$lib/shared/domain/money';
+import { addedTaxCents, stayLineLabel, stayLines } from '$lib/shared/domain/price-lines';
 import type { DB } from '../db/client';
-import { booking, guestAccount, property, reservation, roomType } from '../db/schema';
+import { booking, guestAccount, property, reservation, reservationNight, roomType } from '../db/schema';
 import type { GuestMail } from '../mail';
 import { rateLimit } from '../security/rate-limit';
 
@@ -47,7 +48,14 @@ async function loadBooking(db: DB, where: SQL) {
 		.where(where)
 		.orderBy(asc(reservation.createdAt), asc(reservation.id));
 	const first = rows[0];
-	return first ? { ...first, paymentEmail: first.paymentEmail.trim(), rooms: rows } : null;
+	if (!first) return null;
+	const nights = await db
+		.select()
+		.from(reservationNight)
+		.where(inArray(reservationNight.reservationId, rows.map((r) => r.reservationId)))
+		.orderBy(asc(reservationNight.date));
+	const rooms = rows.map((r) => ({ ...r, nights: nights.filter((n) => n.reservationId === r.reservationId) }));
+	return { ...first, paymentEmail: first.paymentEmail.trim(), rooms };
 }
 
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadBooking>>>;
@@ -57,12 +65,23 @@ const stay = (rooms: Loaded['rooms']) => ({
 	departure: rooms.map((r) => r.checkOut).sort().at(-1)!
 });
 
+/** Price lines of a room with additional guests; none otherwise. Taxes are what the nightly prices do not already include. */
+function breakdownLines(b: Loaded, room: Loaded['rooms'][number]): string[] {
+	if (!room.nights.some((n) => (n.extraAdults ?? 0) + (n.extraChildren ?? 0) > 0)) return [];
+	const money = (cents: number) => formatMoney(cents, b.currency);
+	const taxCents = addedTaxCents(room.nights, room.totalCents);
+	return [
+		...stayLines(room.nights).map((l) => `  ${stayLineLabel(l, money)}: ${money(l.amountCents)}`),
+		...(taxCents === 0 ? [] : [`  Taxes: ${money(taxCents)}`])
+	];
+}
+
 function summary(b: Loaded, rooms: Loaded['rooms']): string[] {
 	const { arrival, departure } = stay(rooms);
 	return [
 		`Booking code: ${b.code}`,
 		`Stay: ${formatDate(arrival)} to ${formatDate(departure)}`,
-		rooms.map((r) => `${r.roomType}: ${formatMoney(r.totalCents, b.currency)}`).join('\n'),
+		rooms.flatMap((r) => [`${r.roomType}: ${formatMoney(r.totalCents, b.currency)}`, ...breakdownLines(b, r)]).join('\n'),
 		`Total: ${formatMoney(rooms.reduce((s, r) => s + r.totalCents, 0), b.currency)}`
 	];
 }

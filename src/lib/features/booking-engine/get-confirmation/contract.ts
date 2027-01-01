@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { query } from '$lib/shared/cqrs/contract';
 import { shortText } from '$lib/shared/cqrs/schemas';
 import type { ReservationStatus, TransferChannel } from '$lib/shared/domain/enums';
+import type { NightRate } from '$lib/shared/domain/money';
 
 export interface BookingConfirmationView {
 	propertyName: string;
@@ -19,7 +20,7 @@ export interface BookingConfirmationView {
 		children: number;
 		status: ReservationStatus;
 		totalCents: number;
-		nights: { date: string; rateCents: number }[];
+		nights: NightRate[];
 	}[];
 	/** Set while a room of an online transfer booking awaits front-desk confirmation. */
 	payment: {

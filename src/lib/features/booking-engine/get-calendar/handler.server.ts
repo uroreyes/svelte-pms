@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { evaluateStay } from '$lib/shared/domain/availability';
 import { addDays, diffDays, nightsOf } from '$lib/shared/domain/dates';
+import { occupancyProblem } from '$lib/shared/domain/occupancy';
 import { planNightPrice } from '$lib/shared/domain/pricing';
 import { roomType } from '$lib/server/db/schema';
 import type { PublicQueryHandler } from '$lib/server/cqrs/execute';
@@ -32,7 +33,8 @@ export const getBookingCalendar: PublicQueryHandler<typeof GetBookingCalendar> =
 			const day = inventory.get(t.id)?.[i];
 			// minLos is reported, not enforced: a one-night evaluation would reject any day with minLos > 1.
 			if (!day || !evaluateStay([{ ...day, minLos: null }], [date]).bookable) return [];
-			const party = { adults: input.adults ?? Math.min(2, t.maxOccupancy), children: input.children };
+			const party = { adults: input.adults ?? Math.min(2, t.maxAdults ?? t.maxOccupancy, t.maxOccupancy), children: input.children };
+			if (occupancyProblem(t, party)) return [];
 			return (plans.get(t.id) ?? []).flatMap((plan) => {
 				const planDay = (planDays.get(plan.id ?? '') ?? NO_DAYS).get(date);
 				if (planDay?.isClosed) return [];

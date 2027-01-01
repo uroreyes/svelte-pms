@@ -68,7 +68,7 @@ export const getConfirmation: PublicQueryHandler<typeof GetConfirmation> = async
 			children: r.children,
 			status: r.status,
 			totalCents: r.quotedTotalCents,
-			nights: nights.filter((n) => n.reservationId === r.id).map((n) => ({ date: n.date, rateCents: n.rateCents }))
+			nights: nights.filter((n) => n.reservationId === r.id).map(({ reservationId: _, ...night }) => night)
 		}))
 	};
 };

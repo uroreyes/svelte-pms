@@ -26,6 +26,8 @@ import { UploadPaymentQr } from '$lib/features/setup/upload-payment-qr/contract'
 import { uploadPaymentQr } from '$lib/features/setup/upload-payment-qr/handler.server';
 import { UpdatePropertySettings } from '$lib/features/setup/update-property-settings/contract';
 import { updatePropertySettings } from '$lib/features/setup/update-property-settings/handler.server';
+import { UpsertRatePlan } from '$lib/features/setup/upsert-rate-plan/contract';
+import { upsertRatePlan } from '$lib/features/setup/upsert-rate-plan/handler.server';
 
 let db: DB;
 let close: () => Promise<void>;
@@ -304,6 +306,47 @@ describe.skipIf(!TEST_DB_URL)('booking mails (integration)', () => {
 					].join('\n\n')
 				}
 			]);
+		});
+	});
+
+	describe('additional guests', () => {
+		it('lists the price lines under the room that has them, adding up to its total', async () => {
+			const f = await hotel([['Std', 10000, 2], ['Dlx', 20000, 2]]);
+			await executeCommand(
+				UpsertRatePlan,
+				upsertRatePlan,
+				{ roomTypeId: f.types[0]!.id, name: 'Standard rate', code: 'STD', includedOccupancy: 2, extraAdultCents: 2500, isDefault: true },
+				ctx(f)
+			);
+			// Three adults, two included: (100.00 + 25.00) x 2 nights + 10% tax.
+			const b = await book(f, { nights: 2, over: { rooms: [{ roomTypeId: f.types[0]!.id, adults: 3 }], expectedTotalCents: 27500 } });
+			const lines = ['  Base rate, 2 nights: $200.00', '  1 additional adult × $25.00 × 2 nights: $50.00', '  Taxes: $25.00'];
+			const { mail, sent } = outbox();
+			await sendBookingReceived(db, b.code, mail);
+			expect(sent.map((m) => m.text)).toEqual([
+				[
+					`Booking code: ${b.code}`,
+					'Stay: Mar 10, 2030 to Mar 12, 2030',
+					['Std: $275.00', ...lines].join('\n'),
+					'Total: $275.00',
+					'You pay at the hotel.',
+					lookup(f, b.code)
+				].join('\n\n')
+			]);
+
+			// In a two-room booking only the room with the additional guest is broken down.
+			const two = await book(f, {
+				over: {
+					rooms: [{ roomTypeId: f.types[0]!.id, adults: 3 }, { roomTypeId: f.types[1]!.id, adults: 1 }],
+					expectedTotalCents: 13750 + 22000
+				}
+			});
+			await sendBookingReceived(db, two.code, mail);
+			const text = sent[1]!.text;
+			expect(text).toContain(['Std: $137.50', '  Base rate, 1 night: $100.00', '  1 additional adult × $25.00 × 1 night: $25.00', '  Taxes: $12.50'].join('\n'));
+			expect(text.split('\n').filter((l) => l.startsWith('  '))).toHaveLength(3);
+			expect(text).toContain('Dlx: $220.00');
+			expect(text).toContain('Total: $357.50');
 		});
 	});
 

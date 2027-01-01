@@ -37,6 +37,9 @@ export interface SetupView {
 		baseRateCents: number;
 		baseOccupancy: number;
 		maxOccupancy: number;
+		/** Null = no separate limit beyond maxOccupancy. */
+		maxAdults: number | null;
+		maxChildren: number | null;
 		amenities: string[];
 		description: string;
 		bedType: string;

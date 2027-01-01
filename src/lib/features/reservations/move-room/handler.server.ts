@@ -1,8 +1,9 @@
 import { and, eq, ne } from 'drizzle-orm';
 import { addDays, nightsOf } from '$lib/shared/domain/dates';
-import { reservation, roomUnit } from '$lib/server/db/schema';
+import { occupancyProblem } from '$lib/shared/domain/occupancy';
+import { reservation, roomType, roomUnit } from '$lib/server/db/schema';
 import type { CommandHandler } from '$lib/server/cqrs/execute';
-import { conflict, invalid } from '$lib/server/cqrs/errors';
+import { conflict, invalid, notFound } from '$lib/server/cqrs/errors';
 import { enqueueAri } from '$lib/server/domain/outbox';
 import { businessDate, loadProperty } from '$lib/server/domain/property';
 import { lockReservation, moveInventory } from '$lib/server/domain/reservations';
@@ -34,6 +35,15 @@ export const moveRoom: CommandHandler<typeof MoveRoom> = async ({ reservationId,
 	if (occupied) throw conflict(`Room ${unit.roomNumber} is occupied (${occupied.code})`);
 
 	const typeChanged = unit.roomTypeId !== res.roomTypeId;
+	if (typeChanged) {
+		const [type] = await db
+			.select()
+			.from(roomType)
+			.where(and(eq(roomType.id, unit.roomTypeId), eq(roomType.propertyId, actor.propertyId)));
+		if (!type) throw notFound('Room type');
+		const problem = occupancyProblem(type, { adults: res.adults, children: res.children });
+		if (problem) throw invalid(`${type.name}: ${problem}`);
+	}
 	if (typeChanged && remaining.length > 0) {
 		await moveInventory(db, p.id, { roomTypeId: res.roomTypeId, nights: remaining }, { roomTypeId: unit.roomTypeId, nights: remaining }, { enforceMinLos: false });
 	}

@@ -1,7 +1,7 @@
 import { and, asc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
 import { diffDays } from '$lib/shared/domain/dates';
 import { maskIdDocument } from '$lib/shared/domain/id-document';
-import { booking, guest, ratePlan, reservation, roomBlock, roomType, roomUnit } from '$lib/server/db/schema';
+import { booking, guest, ratePlan, reservation, reservationNight, roomBlock, roomType, roomUnit } from '$lib/server/db/schema';
 import { plansForTypes } from '$lib/server/domain/rate-plans';
 import type { QueryHandler } from '$lib/server/cqrs/execute';
 import { notFound } from '$lib/server/cqrs/errors';
@@ -55,7 +55,25 @@ export const getReservation: QueryHandler<typeof GetReservation> = async ({ rese
 	]);
 	const taken = new Set([...busy.map((b) => b.roomUnitId), ...blocks.map((b) => b.roomUnitId)]);
 
-	const types = await db.select({ id: roomType.id, name: roomType.name, maxOccupancy: roomType.maxOccupancy }).from(roomType).where(eq(roomType.propertyId, actor.propertyId)).orderBy(asc(roomType.name));
+	const nightRates = await db
+		.select({
+			date: reservationNight.date,
+			rateCents: reservationNight.rateCents,
+			baseCents: reservationNight.baseCents,
+			extraAdults: reservationNight.extraAdults,
+			extraAdultCents: reservationNight.extraAdultCents,
+			extraChildren: reservationNight.extraChildren,
+			extraChildCents: reservationNight.extraChildCents
+		})
+		.from(reservationNight)
+		.where(eq(reservationNight.reservationId, r.id))
+		.orderBy(asc(reservationNight.date));
+
+	const types = await db
+		.select({ id: roomType.id, name: roomType.name, maxOccupancy: roomType.maxOccupancy, maxAdults: roomType.maxAdults, maxChildren: roomType.maxChildren })
+		.from(roomType)
+		.where(eq(roomType.propertyId, actor.propertyId))
+		.orderBy(asc(roomType.name));
 	const plans = await plansForTypes(db, actor.propertyId, types);
 	const currentPlan = (plans.get(r.roomTypeId) ?? []).find((pl) => pl.id === r.ratePlanId) ?? (r.ratePlanId ? (await db.select().from(ratePlan).where(eq(ratePlan.id, r.ratePlanId)))[0] : undefined);
 	let bookingView: ReservationDetailView['reservation']['booking'] = null;
@@ -130,6 +148,7 @@ export const getReservation: QueryHandler<typeof GetReservation> = async ({ rese
 			checkIn: r.checkIn,
 			checkOut: r.checkOut,
 			nights: diffDays(r.checkIn, r.checkOut),
+			nightRates,
 			adults: r.adults,
 			children: r.children,
 			quotedTotalCents: r.quotedTotalCents,
@@ -159,7 +178,16 @@ export const getReservation: QueryHandler<typeof GetReservation> = async ({ rese
 			free: !taken.has(u.id)
 		})),
 		checkInBlockers: blockers,
-		roomTypes: types.map((t) => ({ ...t, plans: (plans.get(t.id) ?? []).map((pl) => ({ id: pl.id, name: pl.name })) })),
+		roomTypes: types.map((t) => ({
+			...t,
+			plans: (plans.get(t.id) ?? []).map(({ id, name, includedOccupancy, extraAdultCents, extraChildCents }) => ({
+				id,
+				name,
+				includedOccupancy,
+				extraAdultCents,
+				extraChildCents
+			}))
+		})),
 		moveTargets
 	};
 };

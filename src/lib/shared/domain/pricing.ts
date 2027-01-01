@@ -34,14 +34,42 @@ export function extraGuests(included: number, party: Party): Party {
 	return { adults, children: Math.max(0, party.children - leftover) };
 }
 
-export function planNightPrice(dayRateCents: number, plan: PlanTerms, day: PlanDay | undefined, party: Party): number {
+export type ExtraTerms = Pick<PlanTerms, 'includedOccupancy' | 'extraAdultCents' | 'extraChildCents'>;
+
+export interface ExtraCharge {
+	extraAdults: number;
+	/** Per guest per night. */
+	extraAdultCents: number;
+	extraChildren: number;
+	/** Per guest per night. */
+	extraChildCents: number;
+}
+
+/** The only place guest counts meet the per-guest charges. */
+export function extraCharge(terms: ExtraTerms, party: Party): ExtraCharge {
+	const extra = extraGuests(terms.includedOccupancy, party);
+	return { extraAdults: extra.adults, extraAdultCents: terms.extraAdultCents, extraChildren: extra.children, extraChildCents: terms.extraChildCents };
+}
+
+export interface NightPrice extends ExtraCharge {
+	baseCents: number;
+	/** baseCents + extras. */
+	rateCents: number;
+}
+
+export function planNight(dayRateCents: number, plan: PlanTerms, day: PlanDay | undefined, party: Party): NightPrice {
 	let base = day?.rateOverrideCents ?? dayRateCents;
 	if (day?.rateOverrideCents == null) {
 		if (plan.adjustmentKind === 'PERCENT') base = dayRateCents + Math.round((dayRateCents * plan.adjustmentValue) / 10_000);
 		if (plan.adjustmentKind === 'FIXED') base = dayRateCents + plan.adjustmentValue;
 	}
-	const extra = extraGuests(plan.includedOccupancy, party);
-	return Math.max(0, base) + extra.adults * plan.extraAdultCents + extra.children * plan.extraChildCents;
+	const baseCents = Math.max(0, base);
+	const extra = extraCharge(plan, party);
+	return { baseCents, ...extra, rateCents: baseCents + extra.extraAdults * extra.extraAdultCents + extra.extraChildren * extra.extraChildCents };
+}
+
+export function planNightPrice(dayRateCents: number, plan: PlanTerms, day: PlanDay | undefined, party: Party): number {
+	return planNight(dayRateCents, plan, day, party).rateCents;
 }
 
 export type PlanVerdict = { ok: true } | { ok: false; reason: 'PLAN_CLOSED' | 'PLAN_MIN_LOS'; message: string };
@@ -53,6 +81,6 @@ export function evaluatePlan(plan: PlanTerms, days: ReadonlyMap<string, PlanDay>
 	return { ok: true };
 }
 
-export function priceNights(dayRates: readonly { date: string; rateCents: number }[], plan: PlanTerms, days: ReadonlyMap<string, PlanDay>, party: Party) {
-	return dayRates.map((d) => ({ date: d.date, rateCents: planNightPrice(d.rateCents, plan, days.get(d.date), party) }));
+export function priceNights(dayRates: readonly { date: string; rateCents: number }[], plan: PlanTerms, days: ReadonlyMap<string, PlanDay>, party: Party): ({ date: string } & NightPrice)[] {
+	return dayRates.map((d) => ({ date: d.date, ...planNight(d.rateCents, plan, days.get(d.date), party) }));
 }

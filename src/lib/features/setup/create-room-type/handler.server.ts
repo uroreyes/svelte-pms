@@ -7,7 +7,7 @@ export const createRoomType: CommandHandler<typeof CreateRoomType> = async (inpu
 		.insert(roomType)
 		.values({ ...input, propertyId: actor.propertyId })
 		.returning({ id: roomType.id });
-	// Every room type starts with a default plan reproducing the base rate for up to max occupancy.
-	await db.insert(ratePlan).values({ propertyId: actor.propertyId, roomTypeId: row!.id, name: 'Standard rate', code: 'STD', includedOccupancy: input.maxOccupancy, isDefault: true });
+	// Every room type starts with a default plan including baseOccupancy guests; extra charges are 0 until set, so the base rate applies.
+	await db.insert(ratePlan).values({ propertyId: actor.propertyId, roomTypeId: row!.id, name: 'Standard rate', code: 'STD', includedOccupancy: input.baseOccupancy, isDefault: true });
 	return { roomTypeId: row!.id };
 };

@@ -6,6 +6,7 @@ import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { reversedItemIds } from '$lib/shared/domain/folio';
 import type { IsoDate } from '$lib/shared/domain/dates';
 import type { FolioItemType, PaymentKind, PaymentMethod } from '$lib/shared/domain/enums';
+import { folioNightText } from '$lib/shared/domain/price-lines';
 import { applyTaxes, type TaxLine, type TaxRule } from '$lib/shared/domain/tax';
 import type { Tx } from '../db/client';
 import { booking, folio, folioItem, folioItemTax, folioPayment, guest, reservation, reservationNight, roomUnit } from '../db/schema';
@@ -27,7 +28,9 @@ export async function lockFolio(tx: Tx, propertyId: string, folioId: string): Pr
 }
 
 export async function lockReservationFolios(tx: Tx, reservationId: string): Promise<FolioRow[]> {
-	return tx.select().from(folio).where(eq(folio.reservationId, reservationId)).orderBy(asc(folio.createdAt)).for('update');
+	// Locked by id, the same order as transfer-item; returned oldest first.
+	const rows = await tx.select().from(folio).where(eq(folio.reservationId, reservationId)).orderBy(asc(folio.id)).for('update');
+	return rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 }
 
 export function assertOpen(f: FolioRow): void {
@@ -178,15 +181,22 @@ export async function reverseItem(tx: Tx, f: FolioRow, original: FolioItemRow, r
 	});
 }
 
-/** Service dates that already carry a live (non-reversed) ROOM charge, across all folios of a reservation. */
-export async function postedRoomDates(tx: Tx, reservationId: string): Promise<Set<IsoDate>> {
-	const items = await tx
-		.select({ id: folioItem.id, serviceDate: folioItem.serviceDate, reversesItemId: folioItem.reversesItemId })
+/** Live (non-reversed) ROOM charges with a service date, across all folios of a reservation, by date. */
+export async function liveRoomItems(tx: Tx, reservationId: string): Promise<FolioItemRow[]> {
+	const rows = await tx
+		.select({ item: folioItem })
 		.from(folioItem)
 		.innerJoin(folio, eq(folio.id, folioItem.folioId))
-		.where(and(eq(folio.reservationId, reservationId), eq(folioItem.type, 'ROOM'), isNotNull(folioItem.serviceDate)));
+		.where(and(eq(folio.reservationId, reservationId), eq(folioItem.type, 'ROOM'), isNotNull(folioItem.serviceDate)))
+		.orderBy(asc(folioItem.serviceDate), asc(folioItem.id));
+	const items = rows.map((r) => r.item);
 	const reversed = reversedItemIds(items);
-	return new Set(items.filter((i) => !i.reversesItemId && !reversed.has(i.id)).map((i) => i.serviceDate!));
+	return items.filter((i) => !i.reversesItemId && !reversed.has(i.id));
+}
+
+/** Service dates that already carry a live ROOM charge, across all folios of a reservation. */
+export async function postedRoomDates(tx: Tx, reservationId: string): Promise<Set<IsoDate>> {
+	return new Set((await liveRoomItems(tx, reservationId)).map((i) => i.serviceDate!));
 }
 
 /** The folio room nights route to: the flagged router if open, else the primary. */
@@ -194,6 +204,36 @@ export function roomChargeFolio(folios: readonly FolioRow[]): FolioRow {
 	const target = folios.find((f) => f.receivesRoomCharges && f.status === 'OPEN') ?? folios.find((f) => f.isPrimary);
 	if (!target) throw conflict('Reservation has no folio');
 	return target;
+}
+
+type ReservationNightRow = typeof reservationNight.$inferSelect;
+
+async function bookedNights(tx: Tx, reservationId: string, dates: readonly IsoDate[]): Promise<ReservationNightRow[]> {
+	return tx
+		.select()
+		.from(reservationNight)
+		.where(and(eq(reservationNight.reservationId, reservationId), inArray(reservationNight.date, [...dates])))
+		.orderBy(asc(reservationNight.date));
+}
+
+const nightText = (date: IsoDate): string => `Night of ${date}`;
+
+/** The one ROOM line of a booked night: all-in rate, taxes for the whole party. */
+function roomNightItem(night: ReservationNightRow, args: { roomLabel: string; guests: number; taxRules: readonly TaxRule[]; staffUserId: string }): NewItem {
+	const t = applyTaxes(args.taxRules, night.rateCents, { scope: 'ROOM', units: 1, guests: args.guests });
+	return {
+		type: 'ROOM',
+		category: 'ROOM',
+		description: `${args.roomLabel}${nightText(night.date)}${folioNightText(night)}`,
+		quantity: 1,
+		unitPriceCents: night.rateCents,
+		amountCents: t.netCents,
+		taxCents: t.taxCents,
+		totalCents: t.totalCents,
+		serviceDate: night.date,
+		staffUserId: args.staffUserId,
+		taxes: t.taxes
+	};
 }
 
 /**
@@ -207,33 +247,47 @@ export async function postRoomNights(
 	if (args.dates.length === 0) return 0;
 	const target = roomChargeFolio(args.folios);
 	const posted = await postedRoomDates(tx, args.reservation.id);
-	const nights = await tx
-		.select()
-		.from(reservationNight)
-		.where(and(eq(reservationNight.reservationId, args.reservation.id), inArray(reservationNight.date, [...args.dates])))
-		.orderBy(asc(reservationNight.date));
+	const nights = await bookedNights(tx, args.reservation.id, args.dates);
 	let roomLabel = '';
 	if (args.reservation.roomUnitId) {
 		const [unit] = await tx.select({ n: roomUnit.roomNumber }).from(roomUnit).where(eq(roomUnit.id, args.reservation.roomUnitId));
 		roomLabel = unit ? `Room ${unit.n} · ` : '';
 	}
+	const guests = args.reservation.adults + args.reservation.children;
 	let count = 0;
 	for (const night of nights) {
 		if (posted.has(night.date)) continue;
-		const t = applyTaxes(args.taxRules, night.rateCents, { scope: 'ROOM', units: 1, guests: args.reservation.adults + args.reservation.children });
-		await appendItem(tx, target, {
-			type: 'ROOM',
-			category: 'ROOM',
-			description: `${roomLabel}Night of ${night.date}`,
-			quantity: 1,
-			unitPriceCents: night.rateCents,
-			amountCents: t.netCents,
-			taxCents: t.taxCents,
-			totalCents: t.totalCents,
-			serviceDate: night.date,
-			staffUserId: args.staffUserId,
-			taxes: t.taxes
-		});
+		await appendItem(tx, target, roomNightItem(night, { roomLabel, guests, taxRules: args.taxRules, staffUserId: args.staffUserId }));
+		count++;
+	}
+	return count;
+}
+
+/**
+ * Voids and re-posts already charged nights whose amounts no longer match `reservation_night` or the party.
+ * The new line goes to the folio the old one is on and keeps its room label (the guest may have moved since).
+ * `reservation` carries the NEW party. Caller must hold the reservation lock and the folio locks.
+ */
+export async function correctRoomNights(
+	tx: Tx,
+	args: { reservation: ReservationRow; folios: readonly FolioRow[]; dates: readonly IsoDate[]; taxRules: readonly TaxRule[]; staffUserId: string }
+): Promise<number> {
+	if (args.dates.length === 0) return 0;
+	const nights = new Map((await bookedNights(tx, args.reservation.id, args.dates)).map((n) => [n.date, n]));
+	const guests = args.reservation.adults + args.reservation.children;
+	let count = 0;
+	for (const live of await liveRoomItems(tx, args.reservation.id)) {
+		const night = nights.get(live.serviceDate!);
+		if (!night) continue;
+		const roomLabel = live.description.slice(0, Math.max(0, live.description.indexOf(nightText(night.date))));
+		const next = roomNightItem(night, { roomLabel, guests, taxRules: args.taxRules, staffUserId: args.staffUserId });
+		const same =
+			next.unitPriceCents === live.unitPriceCents && next.amountCents === live.amountCents && next.taxCents === live.taxCents && next.totalCents === live.totalCents;
+		if (same) continue;
+		const f = args.folios.find((x) => x.id === live.folioId);
+		if (!f) throw notFound('Folio');
+		await reverseItem(tx, f, live, 'Guests or rate changed', args.staffUserId);
+		await appendItem(tx, f, next);
 		count++;
 	}
 	return count;

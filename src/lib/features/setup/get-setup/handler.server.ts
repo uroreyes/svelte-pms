@@ -61,6 +61,8 @@ export const getSetup: QueryHandler<typeof GetSetup> = async (_input, { db, acto
 			baseRateCents: t.baseRateCents,
 			baseOccupancy: t.baseOccupancy,
 			maxOccupancy: t.maxOccupancy,
+			maxAdults: t.maxAdults,
+			maxChildren: t.maxChildren,
 			amenities: t.amenities,
 			description: t.description,
 			bedType: t.bedType,

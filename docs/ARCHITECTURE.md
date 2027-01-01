@@ -276,3 +276,19 @@ OPTIONS:
 RECOMMENDATION: A — totals still reconcile.
 CONSEQUENCE: Invoiced folios keep billing name and tax details. Retention follows every chain of shared emails and accounts, so it errs towards keeping.
 ```
+
+```text
+DECISION: Occupancy limits and the nightly price breakdown
+STATUS: accepted (2027-01-01)
+CONTEXT: Rooms had a fixed maximum and rate plans already charged extra adults and children, but the maximum could not be edited and the extra charges were hidden inside one nightly price. Guests and staff need to see them before confirming, on the booking and on the bill.
+OPTIONS:
+  A. Separate folio lines for additional guests: clear on the bill, but taxes round per line, so bill and quote can differ, and "one ROOM line per night" no longer identifies a posted night.
+  B. One all-in nightly price with its breakdown stored next to it: totals and taxes stay as they are; the breakdown explains the price.
+RECOMMENDATION: B. The quote, the stored nights and the bill keep one source of truth (reservation_night.rate_cents).
+CONSEQUENCE:
+  - Maximum (plus optional adult / child maximum) per room type; included guests and charges per rate plan. New ones default to 6 / 4 / 0.
+  - A CHECK keeps base + extras equal to rate_cents. Nights booked before migration 0015 have no breakdown and show as "Room rate".
+  - Limits are checked on create, on a party or room-type change, and on a move to another room type. Date-only changes of older bookings over a lowered limit still pass.
+  - An in-house party change keeps the booked base rate, and voids and re-posts nights already on an open folio. The change covers the whole stay, also nights before an added guest arrived.
+  - OTA bookings over the limit are rejected.
+```

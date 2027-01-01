@@ -4,7 +4,9 @@ import { goto } from '$app/navigation';
 import { ask } from '$lib/shared/cqrs/client';
 import type { ApiError } from '$lib/shared/cqrs/contract';
 import { addDays } from '$lib/shared/domain/dates';
+import { clampParty, occupancyProblem, widestLimits } from '$lib/shared/domain/occupancy';
 import { appPath } from '$lib/shared/paths';
+import type { HotelView } from './get-hotel/contract';
 import { SearchAvailability, type AvailabilityOffer, type AvailabilityView } from './search-availability/contract';
 import { createBookingSession, RENEWED_MESSAGE } from './session.svelte';
 import { loadDraft, resolveCart, saveDraft, stepPath } from './wizard';
@@ -23,12 +25,14 @@ export type RoomBooking = ReturnType<typeof createRoomBooking>;
 export function createRoomBooking({
 	slug,
 	today,
+	roomTypes,
 	loggedIn,
 	reveal
 }: {
 	slug: string;
 	/** Hotel's business date. */
 	today: string;
+	roomTypes: HotelView['roomTypes'];
 	loggedIn: () => boolean;
 	/** Bring the rooms or rates into view; `focus` after the guest asked for new prices. */
 	reveal: (focus: boolean) => void;
@@ -40,6 +44,13 @@ export function createRoomBooking({
 		draft.datesPicked = false;
 		// Never hold dates the guest did not pick.
 		draft.rooms = [];
+	}
+	/** The loosest per-room limits of the hotel; the picked room may be stricter. */
+	const limits = widestLimits(roomTypes);
+	// A restored party no room could take.
+	if (occupancyProblem(limits, draft)) {
+		Object.assign(draft, clampParty(limits, draft));
+		draft.notice = 'Guest numbers were lowered to what our rooms allow.';
 	}
 	const session = createBookingSession(slug);
 	$effect(() => {
@@ -89,7 +100,7 @@ export function createRoomBooking({
 	}
 
 	const otherDates = (message: string) => `${message.replace(/\.$/, '')}. Choose other dates or another room.`;
-	const droppedNotice = (n: number) => (n > 0 ? `${n} room(s) are not available for these dates and were removed.` : '');
+	const droppedNotice = (n: number) => (n > 0 ? `${n} room(s) do not fit these dates or guest numbers and were removed.` : '');
 
 	/** Prices for the current stay (tonight until the guest picks dates). Returns the rooms dropped, null on failure. */
 	async function search(): Promise<number | null> {
@@ -282,6 +293,7 @@ export function createRoomBooking({
 		session,
 		draft,
 		stay,
+		limits,
 		get view() {
 			return view;
 		},

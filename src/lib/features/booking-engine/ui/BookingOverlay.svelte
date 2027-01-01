@@ -3,6 +3,9 @@
 	import { tick } from 'svelte';
 	import type { ApiError } from '$lib/shared/cqrs/contract';
 	import { formatMoney } from '$lib/shared/domain/money';
+	import { clampParty, occupancyProblem } from '$lib/shared/domain/occupancy';
+	import { extrasText } from '$lib/shared/domain/price-lines';
+	import { extraCharge } from '$lib/shared/domain/pricing';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import BookingCalendar from '../get-calendar/BookingCalendar.svelte';
 	import type { RoomBooking } from '../room-booking.svelte';
@@ -17,6 +20,14 @@
 
 	const money = (c: number) => formatMoney(c, currency);
 	let bottomBarHeight = $state(0);
+
+	/** Party per room in the dates dialog, checked against the room being booked. */
+	const party = $derived({ adults: booking.adults, children: booking.children });
+	const partyProblem = $derived(booking.picking && occupancyProblem(booking.picking, party));
+	const extras = $derived(booking.picking ? extrasText(extraCharge(booking.picking.plan, party), money) : '');
+	/** The price box already says why the picked dates cannot be booked. */
+	let unavailable = $state(false);
+	const perRoom = $derived(booking.rooms > 1 ? ' per room' : '');
 
 	/** Room the guest is asked to confirm removing. The key tells when the cart changed under the alert. */
 	let asked = $state<{ index: number; key: string } | null>(null);
@@ -61,17 +72,21 @@
 				<h2 id="pick-title" class="text-lg leading-tight font-semibold">{booking.picking.name} <span class="block text-sm font-normal text-slate-600">{booking.picking.plan.name}</span></h2>
 				<button type="button" class="btn-secondary h-8 w-8 shrink-0 justify-center p-0" aria-label="Close" onclick={() => booking.dialog?.close()}>✕</button>
 			</div>
-			<GuestPicker bind:rooms={booking.rooms} bind:adults={booking.adults} bind:children={booking.children} maxRooms={5 - booking.cart.length} />
+			<GuestPicker bind:rooms={booking.rooms} bind:adults={booking.adults} bind:children={booking.children} maxRooms={5 - booking.cart.length} limits={booking.picking} />
+			<p class="text-sm text-slate-600" aria-live="polite">
+				{booking.picking.plan.includedOccupancy} guest{booking.picking.plan.includedOccupancy > 1 ? 's' : ''} included in this rate{perRoom}.
+				{#if extras && !partyProblem}<span class="block font-semibold text-slate-900">{extras}{perRoom}.</span>{/if}
+			</p>
 			{#key booking.calendarVersion}
-				<BookingCalendar slug={booking.slug} roomTypeId={booking.picking.roomTypeId} rate={{ id: booking.picking.ratePlanId, name: booking.picking.plan.name }} party={{ adults: booking.adults, children: booking.children }} holdId={booking.draft.holdId || undefined} bind:checkIn={booking.pickIn} bind:checkOut={booking.pickOut} />
+				<BookingCalendar slug={booking.slug} roomTypeId={booking.picking.roomTypeId} rate={{ id: booking.picking.ratePlanId, name: booking.picking.plan.name }} party={clampParty(booking.picking, party)} holdId={booking.draft.holdId || undefined} bind:checkIn={booking.pickIn} bind:checkOut={booking.pickOut} />
 			{/key}
-			{#if booking.pickIn && booking.pickOut}
-				<PickTotal slug={booking.slug} offerKey={booking.picking.key} checkIn={booking.pickIn} checkOut={booking.pickOut} adults={booking.adults} children={booking.children} rooms={booking.rooms} holdId={booking.draft.holdId || undefined} {currency} />
+			{#if booking.pickIn && booking.pickOut && !partyProblem}
+				<PickTotal slug={booking.slug} offerKey={booking.picking.key} checkIn={booking.pickIn} checkOut={booking.pickOut} adults={booking.adults} children={booking.children} rooms={booking.rooms} holdId={booking.draft.holdId || undefined} {currency} bind:unavailable />
 			{/if}
 			{#if booking.cart.length}<p class="text-xs text-slate-500">All rooms in one booking share these dates and guest numbers.</p>{/if}
 			<ErrorNote error={booking.pickError} />
-			{#if booking.pickProblem}<p role="alert" class="text-sm text-rose-700">{booking.pickProblem}</p>{/if}
-			<button class="btn-primary w-full" disabled={!booking.pickIn || !booking.pickOut || booking.busy}>Add {booking.rooms > 1 ? `${booking.rooms} rooms` : 'room'}</button>
+			{#if booking.pickProblem && !unavailable && !partyProblem}<p role="alert" class="text-sm text-rose-700">{booking.pickProblem}</p>{/if}
+			<button class="btn-primary w-full" disabled={!booking.pickIn || !booking.pickOut || booking.busy || unavailable || !!partyProblem}>Add {booking.rooms > 1 ? `${booking.rooms} rooms` : 'room'}</button>
 		</form>
 	</dialog>
 {/if}

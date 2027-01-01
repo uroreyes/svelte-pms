@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { formatMoney } from '$lib/shared/domain/money';
+	import { limitText, OCCUPANCY_DEFAULTS } from '$lib/shared/domain/occupancy';
 	import { createAction } from '$lib/shared/ui/action.svelte';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import MoneyInput from '$lib/shared/ui/MoneyInput.svelte';
@@ -20,7 +21,21 @@
 	/** Room type whose content was submitted last; its card shows the result. */
 	let contentId = $state('');
 	let contentSaved = $state(false);
-	let type = $state({ name: '', baseRateCents: null as number | null, baseOccupancy: 2, maxOccupancy: 2, amenities: '' });
+	/** Room type whose guest limits were submitted last. */
+	const saveLimits = createAction(UpdateRoomType, { invalidates: SETUP });
+	let limitsId = $state('');
+	let limitsSaved = $state(false);
+	/** A cap left empty (null) means no separate limit. */
+	const newType = () => ({
+		name: '',
+		baseRateCents: null as number | null,
+		baseOccupancy: OCCUPANCY_DEFAULTS.included as number,
+		maxOccupancy: OCCUPANCY_DEFAULTS.max as number,
+		maxAdults: null as number | null,
+		maxChildren: null as number | null,
+		amenities: ''
+	});
+	let type = $state(newType());
 	let unit = $state({ roomTypeId: '', roomNumber: '', floor: 1 });
 
 	async function submitType(e: SubmitEvent) {
@@ -28,11 +43,13 @@
 		const ok = await addType.run({
 			name: type.name,
 			baseRateCents: type.baseRateCents ?? 0,
-			baseOccupancy: Math.min(type.baseOccupancy, type.maxOccupancy),
+			baseOccupancy: type.baseOccupancy,
 			maxOccupancy: type.maxOccupancy,
+			maxAdults: type.maxAdults,
+			maxChildren: type.maxChildren,
 			amenities: type.amenities.split(',').map((a) => a.trim()).filter(Boolean)
 		});
-		if (ok) type = { name: '', baseRateCents: null, baseOccupancy: 2, maxOccupancy: 2, amenities: '' };
+		if (ok) type = newType();
 	}
 	async function submitUnit(e: SubmitEvent) {
 		e.preventDefault();
@@ -50,6 +67,17 @@
 			sizeSqm: f.get('sizeSqm') ? Number(f.get('sizeSqm')) : null
 		}));
 	}
+	async function submitLimits(e: SubmitEvent & { currentTarget: HTMLFormElement }, roomTypeId: string) {
+		e.preventDefault();
+		const f = new FormData(e.currentTarget);
+		const cap = (name: string) => (f.get(name) ? Number(f.get(name)) : null);
+		limitsId = roomTypeId;
+		limitsSaved = false;
+		limitsSaved = !!(await saveLimits.run({
+			roomTypeId,
+			occupancy: { maxOccupancy: Number(f.get('maxOccupancy')), maxAdults: cap('maxAdults'), maxChildren: cap('maxChildren') }
+		}));
+	}
 </script>
 
 <div class="mb-4 grid gap-4 lg:grid-cols-2">
@@ -57,8 +85,11 @@
 		<h2 class="mb-3 font-semibold">Add room type</h2>
 		<form onsubmit={submitType} class="grid grid-cols-2 gap-2 sm:grid-cols-4">
 			<input class="input col-span-2" bind:value={type.name} placeholder="Name, e.g. Deluxe King" required aria-label="Room type name" />
-			<MoneyInput bind:cents={type.baseRateCents} required placeholder="Base rate" />
-			<label class="flex items-center gap-1 text-xs text-slate-600">Sleeps <input class="input" type="number" min="1" max="20" bind:value={type.maxOccupancy} aria-label="Max occupancy" /></label>
+			<div class="col-span-2"><MoneyInput bind:cents={type.baseRateCents} required placeholder="Base rate" /></div>
+			<label class="text-xs text-slate-600">Included guests <input class="input" type="number" min="1" max={type.maxOccupancy} required bind:value={type.baseOccupancy} /></label>
+			<label class="text-xs text-slate-600">Maximum guests <input class="input" type="number" min="1" max="20" required bind:value={type.maxOccupancy} /></label>
+			<label class="text-xs text-slate-600">Max adults <input class="input" type="number" min="1" max={type.maxOccupancy} placeholder="No limit" bind:value={type.maxAdults} /></label>
+			<label class="text-xs text-slate-600">Max children <input class="input" type="number" min="0" max={type.maxOccupancy} placeholder="No limit" bind:value={type.maxChildren} /></label>
 			<input class="input col-span-2 sm:col-span-3" bind:value={type.amenities} placeholder="Amenities (comma separated)" aria-label="Amenities" />
 			<button class="btn-primary" disabled={addType.pending}>Add type</button>
 			<div class="col-span-full"><ErrorNote error={addType.error} /></div>
@@ -83,7 +114,22 @@
 	{#each s.roomTypes as t (t.id)}
 		<section class="card p-4">
 			<div class="flex justify-between font-semibold"><span>{t.name}</span><span>{money(t.baseRateCents)}</span></div>
-			<div class="mb-3 text-xs text-slate-500">Sleeps {t.baseOccupancy}–{t.maxOccupancy}{t.amenities.length ? ` · ${t.amenities.join(', ')}` : ''}</div>
+			<div class="text-xs text-slate-500">Sleeps up to {t.maxOccupancy}{t.amenities.length ? ` · ${t.amenities.join(', ')}` : ''}</div>
+			{#if t.maxAdults !== null || t.maxChildren !== null}<div class="text-xs text-slate-500">{limitText(t)}</div>{/if}
+			<details class="mt-2 mb-3">
+				<summary class="cursor-pointer text-sm font-medium text-brand-700">Guest limits</summary>
+				<form onsubmit={(e) => submitLimits(e, t.id)} class="mt-2 grid grid-cols-3 gap-2">
+					<label><span class="label">Maximum guests</span><input class="input" name="maxOccupancy" type="number" min="1" max="20" required value={t.maxOccupancy} /></label>
+					<label><span class="label">Max adults</span><input class="input" name="maxAdults" type="number" min="1" max="20" placeholder="No limit" value={t.maxAdults ?? ''} /></label>
+					<label><span class="label">Max children</span><input class="input" name="maxChildren" type="number" min="0" max="20" placeholder="No limit" value={t.maxChildren ?? ''} /></label>
+					<p class="col-span-3 text-xs text-slate-500">Applies to new bookings and to changes of guests or room type.</p>
+					{#if limitsId === t.id}<div class="col-span-3 empty:hidden"><ErrorNote error={saveLimits.error} /></div>{/if}
+					<div class="col-span-3 flex items-center gap-3">
+						<button class="btn-primary" disabled={saveLimits.pending}>Save limits</button>
+						{#if limitsId === t.id && limitsSaved}<span role="status" class="text-xs text-emerald-700">Saved</span>{/if}
+					</div>
+				</form>
+			</details>
 			<h3 class="label">Rate plans</h3>
 			<div class="mb-3 border-b border-slate-100 pb-3"><RatePlansEditor roomType={t} plans={t.ratePlans} currency={s.property.currency} invalidates={SETUP} /></div>
 			<h3 class="label">Rooms ({t.units.length})</h3>

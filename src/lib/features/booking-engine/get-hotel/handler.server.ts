@@ -16,6 +16,8 @@ export const getHotel: PublicQueryHandler<typeof GetHotel> = async (input, { db,
 				bedType: roomType.bedType,
 				sizeSqm: roomType.sizeSqm,
 				maxOccupancy: roomType.maxOccupancy,
+				maxAdults: roomType.maxAdults,
+				maxChildren: roomType.maxChildren,
 				amenities: roomType.amenities
 			})
 			.from(roomType)

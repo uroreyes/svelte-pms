@@ -7,8 +7,9 @@
 <script lang="ts">
 	import { formatDate } from '$lib/shared/domain/dates';
 	import { BOOKING_PAYMENT_LABEL, type BookingPaymentChoice, type TransferChannel } from '$lib/shared/domain/enums';
-	import { formatMoney } from '$lib/shared/domain/money';
+	import { formatMoney, type NightRate } from '$lib/shared/domain/money';
 	import { appPath } from '$lib/shared/paths';
+	import PriceBreakdown from '$lib/shared/ui/PriceBreakdown.svelte';
 	import TransferInstructions from './TransferInstructions.svelte';
 
 	let {
@@ -36,7 +37,7 @@
 		checkIn: string;
 		checkOut: string;
 		nights: number;
-		rooms: { code: string; name: string | undefined; planName: string | undefined; totalCents: number }[];
+		rooms: { code: string; name: string | undefined; planName: string | undefined; totalCents: number; nights?: NightRate[] }[];
 		totalCents: number;
 		currency: string;
 		paymentChoice: BookingPaymentChoice;
@@ -71,9 +72,12 @@
 			<p>{formatDate(checkIn)} to {formatDate(checkOut)}, {nights} night{nights > 1 ? 's' : ''}</p>
 			<ul class="divide-y divide-slate-100 border-t border-slate-200">
 				{#each rooms as room (room.code)}
-					<li class="flex justify-between gap-3 py-2">
-						<span>{room.name}, {room.planName} <span class="block font-mono text-xs text-slate-500">{room.code}</span></span>
-						<span class="tabular-nums">{formatMoney(room.totalCents, currency)}</span>
+					<li class="space-y-2 py-2">
+						<div class="flex justify-between gap-3">
+							<span>{room.name}, {room.planName} <span class="block font-mono text-xs text-slate-500">{room.code}</span></span>
+							{#if !room.nights?.length}<span class="tabular-nums">{formatMoney(room.totalCents, currency)}</span>{/if}
+						</div>
+						{#if room.nights?.length}<PriceBreakdown nights={room.nights} totalCents={room.totalCents} {currency} totalLabel="Room total" />{/if}
 					</li>
 				{/each}
 			</ul>

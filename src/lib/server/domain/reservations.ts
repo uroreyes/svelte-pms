@@ -9,6 +9,7 @@ import { evaluatePlan, priceNights } from '$lib/shared/domain/pricing';
 import { addDays, diffDays, nightsOf, type IsoDate } from '$lib/shared/domain/dates';
 import type { ReservationSource } from '$lib/shared/domain/enums';
 import { depositCentsFor, quoteStay } from '$lib/shared/domain/money';
+import { occupancyProblem } from '$lib/shared/domain/occupancy';
 import type { Executor, Tx } from '../db/client';
 import { guest, reservation, reservationNight, roomInventoryDaily, roomType, roomUnit } from '../db/schema';
 import { conflict, invalid, notFound } from '../cqrs/errors';
@@ -96,9 +97,9 @@ export async function createReservation(tx: Tx, input: NewReservation): Promise<
 		.where(and(eq(roomType.id, input.roomTypeId), eq(roomType.propertyId, input.propertyId)))
 		.limit(1);
 	if (!type) throw notFound('Room type');
-	if (input.adults + input.children > type.maxOccupancy) {
-		throw invalid(`${type.name} sleeps at most ${type.maxOccupancy} guests`);
-	}
+	const party = { adults: input.adults, children: input.children };
+	const problem = occupancyProblem(type, party);
+	if (problem) throw invalid(`${type.name}: ${problem}`);
 	if (input.roomUnitId) {
 		const [unit] = await tx
 			.select({ roomTypeId: roomUnit.roomTypeId })
@@ -123,7 +124,6 @@ export async function createReservation(tx: Tx, input: NewReservation): Promise<
 	if (!planVerdict.ok && input.overbookPolicy === 'reject') throw conflict(planVerdict.message, { reason: planVerdict.reason });
 	const overbooked = !verdict.bookable;
 
-	const party = { adults: input.adults, children: input.children };
 	const priced = priceNights(days, plan, planDays, party);
 	const taxRules = await loadTaxRules(tx, prop);
 	const quote = quoteStay(priced, taxRules, input.adults + input.children);
@@ -171,7 +171,18 @@ export async function createReservation(tx: Tx, input: NewReservation): Promise<
 		})
 		.returning({ id: reservation.id });
 
-	await tx.insert(reservationNight).values(quote.nights.map((n) => ({ reservationId: res!.id, date: n.date, rateCents: n.rateCents })));
+	await tx.insert(reservationNight).values(
+		priced.map((n) => ({
+			reservationId: res!.id,
+			date: n.date,
+			rateCents: n.rateCents,
+			baseCents: n.baseCents,
+			extraAdults: n.extraAdults,
+			extraAdultCents: n.extraAdultCents,
+			extraChildren: n.extraChildren,
+			extraChildCents: n.extraChildCents
+		}))
+	);
 	await enqueueAri(tx, prop.id, type.id, input.checkIn, input.checkOut);
 
 	return { reservationId: res!.id, confirmationCode, totalCents: quote.totalCents, depositCents, overbooked, guestId: g!.id };
@@ -179,13 +190,17 @@ export async function createReservation(tx: Tx, input: NewReservation): Promise<
 
 export type ReservationRow = typeof reservation.$inferSelect;
 
-/** Lock a reservation row (scoped to the property). */
+/**
+ * Lock a reservation row (scoped to the property). NO KEY UPDATE still makes writers wait for each other, but lets
+ * the audit row of a folio command reference the reservation. With FOR UPDATE the two deadlocked:
+ * one held the reservation and waited for a folio, the other the reverse.
+ */
 export async function lockReservation(tx: Tx, propertyId: string, reservationId: string): Promise<ReservationRow> {
 	const [row] = await tx
 		.select()
 		.from(reservation)
 		.where(and(eq(reservation.id, reservationId), eq(reservation.propertyId, propertyId)))
-		.for('update');
+		.for('no key update');
 	if (!row) throw notFound('Reservation');
 	return row;
 }
@@ -207,7 +222,7 @@ export async function lockPendingRooms(tx: Tx, propertyId: string, reservationId
 		.from(reservation)
 		.where(and(eq(reservation.bookingId, bookingId), eq(reservation.propertyId, propertyId), eq(reservation.status, 'PENDING')))
 		.orderBy(asc(reservation.id))
-		.for('update');
+		.for('no key update');
 	if (rooms.length === 0) throw conflict('This booking is not awaiting payment');
 	return { bookingId, rooms };
 }

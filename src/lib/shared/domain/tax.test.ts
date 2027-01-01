@@ -32,6 +32,20 @@ describe('tax engine', () => {
 		expect(odd.netCents + odd.taxCents).toBe(9_999);
 	});
 
+	it('flags only the inclusive lines', () => {
+		const t = applyTaxes([rule({ name: 'VAT', rateBp: 1200, inclusive: true }), city], 11_200, room);
+		expect(t.taxes).toStrictEqual([
+			{ ruleId: null, name: 'VAT', amountCents: 1200, inclusive: true },
+			{ ruleId: null, name: 'City tax', amountCents: 500 }
+		]);
+	});
+
+	it('keeps an inclusive and an exclusive tax of the same name as two lines', () => {
+		const inclusive = { ruleId: 'a', name: 'VAT', amountCents: 10, inclusive: true as const };
+		const exclusive = { ruleId: 'b', name: 'VAT', amountCents: 7 };
+		expect(sumTaxLines([inclusive, exclusive, inclusive])).toEqual([{ ...inclusive, amountCents: 20 }, exclusive]);
+	});
+
 	it('mirrors negative amounts (discounts / reversals)', () => {
 		const pos = applyTaxes([vat], 1050, room);
 		const neg = applyTaxes([vat], -1050, room);

@@ -22,6 +22,7 @@
 	const booking = createRoomBooking({
 		slug: data.slug,
 		today: data.hotel.today,
+		roomTypes: data.hotel.roomTypes,
 		loggedIn: () => data.account !== null,
 		reveal: () => document.getElementById('rooms')?.scrollIntoView()
 	});
@@ -54,7 +55,7 @@
 				</div>
 			</div>
 			<div id="stay" class="z-10 -mx-4 scroll-mt-4 sm:-mx-8 lg:mx-0 lg:mb-8">
-				<StayBar today={hotel.today} bind:stay={booking.stay} maxRooms={Math.max(1, 5 - booking.cart.length)} busy={booking.busy} oncheck={booking.toResults} />
+				<StayBar today={hotel.today} bind:stay={booking.stay} maxRooms={Math.max(1, 5 - booking.cart.length)} limits={booking.limits} busy={booking.busy} oncheck={booking.toResults} />
 			</div>
 		</div>
 	</section>

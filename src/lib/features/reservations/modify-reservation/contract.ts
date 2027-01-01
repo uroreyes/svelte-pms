@@ -15,7 +15,7 @@ export const ModifyReservation = command<{ reservationId: string; quotedTotalCen
 		children: z.number().int().min(0).max(20).optional(),
 		/** Required semantics: omitted = keep current plan (or the new room type's default plan). */
 		ratePlanId: id.optional(),
-		/** Re-price kept nights at today's rates (default: keep booked rates). Party / plan / room-type changes always re-price. */
+		/** Re-price kept nights at today's rates (default: keep booked rates). Party / plan / room-type changes always re-price; an in-house party change keeps the booked base rate. */
 		repriceExisting: z.boolean().default(false)
 	})
 });

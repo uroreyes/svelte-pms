@@ -24,6 +24,8 @@ export interface TaxLine {
 	ruleId: string | null;
 	name: string;
 	amountCents: number;
+	/** Set only on price-inclusive percentage taxes: already part of the price. */
+	inclusive?: true;
 }
 
 export interface Taxed {
@@ -62,7 +64,7 @@ export function applyTaxes(rules: readonly TaxRule[], priceCents: number, ctx: T
 	incl.forEach((r, i) => {
 		const amount = i === incl.length - 1 ? inclLeft : round((net * r.rateBp) / 10_000);
 		inclLeft -= amount;
-		taxes.push({ ruleId: r.id, name: r.name, amountCents: amount });
+		taxes.push({ ruleId: r.id, name: r.name, amountCents: amount, inclusive: true });
 	});
 	for (const r of rs) {
 		if (r.kind === 'PERCENT' && !r.inclusive) taxes.push({ ruleId: r.id, name: r.name, amountCents: round((net * r.rateBp) / 10_000) });
@@ -74,12 +76,13 @@ export function applyTaxes(rules: readonly TaxRule[], priceCents: number, ctx: T
 	return { netCents: sign * net, taxCents, totalCents: sign * net + taxCents, taxes: signed };
 }
 
-/** Merge tax lines by name (receipts, quotes). */
+/** Merge tax lines by name, keeping inclusive and exclusive apart (receipts, quotes). */
 export function sumTaxLines(lines: readonly TaxLine[]): TaxLine[] {
 	const map = new Map<string, TaxLine>();
 	for (const l of lines) {
-		const prev = map.get(l.name);
-		map.set(l.name, prev ? { ...prev, amountCents: prev.amountCents + l.amountCents } : { ...l });
+		const key = JSON.stringify([l.name, l.inclusive ?? false]);
+		const prev = map.get(key);
+		map.set(key, prev ? { ...prev, amountCents: prev.amountCents + l.amountCents } : { ...l });
 	}
 	return [...map.values()].filter((l) => l.amountCents !== 0);
 }

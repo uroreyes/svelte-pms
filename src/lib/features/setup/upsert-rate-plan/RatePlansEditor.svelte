@@ -11,8 +11,41 @@
 	const save = createAction(UpsertRatePlan, { invalidates });
 	const money = (c: number) => formatMoney(c, currency);
 	let open = $state(false);
-	// svelte-ignore state_referenced_locally
-	let f = $state({ name: '', code: '', adjustmentKind: 'PERCENT' as RateAdjustment, pct: -10, fixed: null as number | null, includedOccupancy: roomType.baseOccupancy, extraAdultCents: null as number | null, extraChildCents: null as number | null, refundable: true, freeCancellationDays: 2 as number | null, breakfastIncluded: false, minLos: null as number | null });
+	/** Plan being edited; null while adding a new one. */
+	let editingId = $state<string | null>(null);
+	const editing = $derived(plans.find((p) => p.id === editingId) ?? null);
+	const blank = () => ({ name: '', code: '', adjustmentKind: 'PERCENT' as RateAdjustment, pct: -10, fixed: null as number | null, includedOccupancy: roomType.baseOccupancy, extraAdultCents: null as number | null, extraChildCents: null as number | null, refundable: true, freeCancellationDays: 2 as number | null, breakfastIncluded: false, minLos: null as number | null });
+	let f = $state(blank());
+	/** Changes each time the form opens, also for the same plan. */
+	let formKey = $state(0);
+
+	function openForm(p: RatePlanView | null) {
+		save.clear();
+		editingId = p?.id ?? null;
+		f = p
+			? {
+					name: p.name,
+					code: p.code,
+					adjustmentKind: p.adjustmentKind,
+					pct: p.adjustmentKind === 'PERCENT' ? p.adjustmentValue / 100 : -10,
+					fixed: p.adjustmentKind === 'FIXED' ? p.adjustmentValue : null,
+					includedOccupancy: p.includedOccupancy,
+					extraAdultCents: p.extraAdultCents,
+					extraChildCents: p.extraChildCents,
+					refundable: p.refundable,
+					freeCancellationDays: p.freeCancellationDays,
+					breakfastIncluded: p.breakfastIncluded,
+					minLos: p.minLos
+				}
+			: blank();
+		formKey++;
+		open = true;
+	}
+	function closeForm() {
+		save.clear();
+		open = false;
+		editingId = null;
+	}
 
 	const describe = (p: RatePlanView) =>
 		[
@@ -27,9 +60,11 @@
 			.filter(Boolean)
 			.join(' · ');
 
-	async function add(e: SubmitEvent) {
+	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		const ok = await save.run({
+			// An edit keeps what the form does not show.
+			...(editing ? { id: editing.id, description: editing.description, isDefault: editing.isDefault, active: editing.active } : {}),
 			roomTypeId: roomType.id,
 			name: f.name,
 			code: f.code.toUpperCase(),
@@ -43,10 +78,7 @@
 			breakfastIncluded: f.breakfastIncluded,
 			minLos: f.minLos || null
 		});
-		if (ok) {
-			open = false;
-			f = { ...f, name: '', code: '' };
-		}
+		if (ok) closeForm();
 	}
 	const update = (p: RatePlanView, patch: Partial<RatePlanView>) => {
 		const { id, roomTypeId: _r, ...rest } = { ...p, ...patch };
@@ -59,7 +91,9 @@
 		<li class="flex items-start justify-between gap-2 {p.active ? '' : 'text-slate-400'}">
 			<span><b>{p.name}</b> <span class="font-mono">{p.code}</span>{p.isDefault ? ' · default' : ''}<br />{describe(p)}</span>
 			<span class="whitespace-nowrap">
+				<button class="hover:underline" aria-label="Edit {p.name}" onclick={() => openForm(p)}>Edit</button>
 				{#if !p.isDefault}
+					·
 					<button class="hover:underline" onclick={() => update(p, { isDefault: true, active: true })}>Make default</button> ·
 					<button class="hover:underline" onclick={() => update(p, { active: !p.active })}>{p.active ? 'Disable' : 'Enable'}</button>
 				{/if}
@@ -69,20 +103,27 @@
 </ul>
 <ErrorNote error={save.error} />
 {#if open}
-	<form onsubmit={add} class="mt-2 grid grid-cols-2 gap-1.5 border-t border-slate-200 pt-2 text-xs">
-		<input class="input" bind:value={f.name} placeholder="Name (e.g. Non-refundable)" required maxlength="60" aria-label="Plan name" />
-		<input class="input font-mono uppercase" bind:value={f.code} placeholder="CODE" required maxlength="20" aria-label="Plan code" />
-		<select class="input" bind:value={f.adjustmentKind} aria-label="Price rule">{#each RATE_ADJUSTMENTS as k (k)}<option value={k}>{k === 'NONE' ? 'Base rate' : k === 'PERCENT' ? '± % of base' : '± fixed per night'}</option>{/each}</select>
-		{#if f.adjustmentKind === 'PERCENT'}<input class="input" type="number" step="0.5" min="-100" max="500" bind:value={f.pct} aria-label="Percent" />{:else if f.adjustmentKind === 'FIXED'}<MoneyInput bind:cents={f.fixed} placeholder="e.g. 15.00" />{:else}<span></span>{/if}
-		<label class="flex items-center gap-1">Included guests <input class="input w-16" type="number" min="1" max={roomType.maxOccupancy} bind:value={f.includedOccupancy} /></label>
-		<label class="flex items-center gap-1">Min nights <input class="input w-16" type="number" min="0" max="60" bind:value={f.minLos} /></label>
-		<label class="flex items-center gap-1">+ adult <MoneyInput bind:cents={f.extraAdultCents} /></label>
-		<label class="flex items-center gap-1">+ child <MoneyInput bind:cents={f.extraChildCents} /></label>
-		<label class="flex items-center gap-1"><input type="checkbox" bind:checked={f.breakfastIncluded} /> Breakfast included</label>
-		<label class="flex items-center gap-1"><input type="checkbox" bind:checked={f.refundable} /> Refundable</label>
-		{#if f.refundable}<label class="col-span-2 flex items-center gap-1">Free cancellation until <input class="input w-16" type="number" min="0" max="365" bind:value={f.freeCancellationDays} /> day(s) before arrival</label>{/if}
-		<button class="btn-primary col-span-2" disabled={save.pending}>Add plan</button>
-	</form>
+	<!-- Keyed so the money inputs start again from the chosen plan. -->
+	{#key formKey}
+		<form onsubmit={submit} class="mt-2 grid grid-cols-2 gap-1.5 border-t border-slate-200 pt-2 text-xs">
+			<input class="input" bind:value={f.name} placeholder="Name (e.g. Non-refundable)" required maxlength="60" aria-label="Plan name" />
+			<input class="input font-mono uppercase" bind:value={f.code} placeholder="CODE" required maxlength="20" aria-label="Plan code" />
+			<select class="input" bind:value={f.adjustmentKind} aria-label="Price rule">{#each RATE_ADJUSTMENTS as k (k)}<option value={k}>{k === 'NONE' ? 'Base rate' : k === 'PERCENT' ? '± % of base' : '± fixed per night'}</option>{/each}</select>
+			{#if f.adjustmentKind === 'PERCENT'}<input class="input" type="number" step="0.01" min="-100" max="500" bind:value={f.pct} aria-label="Percent" />{:else if f.adjustmentKind === 'FIXED'}<MoneyInput bind:cents={f.fixed} placeholder="e.g. 15.00" />{:else}<span></span>{/if}
+			<label class="flex items-center gap-1">Included guests <input class="input w-16" type="number" min="1" max={roomType.maxOccupancy} required bind:value={f.includedOccupancy} /></label>
+			<label class="flex items-center gap-1">Min nights <input class="input w-16" type="number" min="0" max="60" bind:value={f.minLos} /></label>
+			<label>Additional adult, per night <MoneyInput bind:cents={f.extraAdultCents} /></label>
+			<label>Additional child, per night <MoneyInput bind:cents={f.extraChildCents} /></label>
+			<label class="flex items-center gap-1"><input type="checkbox" bind:checked={f.breakfastIncluded} /> Breakfast included</label>
+			<label class="flex items-center gap-1"><input type="checkbox" bind:checked={f.refundable} /> Refundable</label>
+			{#if f.refundable}<label class="col-span-2 flex items-center gap-1">Free cancellation until <input class="input w-16" type="number" min="0" max="365" bind:value={f.freeCancellationDays} /> day(s) before arrival</label>{/if}
+			{#if editing}<p class="col-span-2 text-slate-500">Existing bookings keep their price.</p>{/if}
+			<div class="col-span-2 flex gap-2">
+				<button class="btn-primary flex-1" disabled={save.pending}>{editing ? 'Save plan' : 'Add plan'}</button>
+				<button type="button" class="text-slate-600 hover:underline" onclick={closeForm}>Cancel</button>
+			</div>
+		</form>
+	{/key}
 {:else}
-	<button class="mt-2 text-xs text-brand-700 hover:underline" onclick={() => (open = true)}>+ Rate plan</button>
+	<button class="mt-2 text-xs text-brand-700 hover:underline" onclick={() => openForm(null)}>+ Rate plan</button>
 {/if}

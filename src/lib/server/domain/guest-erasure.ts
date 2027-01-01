@@ -119,7 +119,7 @@ export async function lockErasable(
 		.from(reservation)
 		.where(reservationsOf(tx, propertyId, ids))
 		.orderBy(asc(reservation.id))
-		.for('update');
+		.for('no key update'); // as in lockReservation
 	for (const stay of stays) await lockReservationFolios(tx, stay.id);
 
 	const blockers = await findBlockers(tx, propertyId, ids);

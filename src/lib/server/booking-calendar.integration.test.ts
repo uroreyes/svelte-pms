@@ -181,6 +181,7 @@ describe.skipIf(!TEST_DB_URL)('booking calendar (integration)', () => {
 		it('shows the nightly prices the search charges for that rate and party, holiday price included', async () => {
 			const f = await makeProperty(db, [['Std', 10000, 1]]);
 			const roomTypeId = f.types[0]!.id;
+			await db.update(roomType).set({ maxOccupancy: 4 }).where(eq(roomType.id, roomTypeId));
 			const flex = await addPlan(f, 0, 'Flex', { includedOccupancy: 2, extraAdultCents: 1500, extraChildCents: 500 });
 			await addPlan(f, 0, 'Saver', { adjustmentKind: 'FIXED', adjustmentValue: -2000 });
 			await db.insert(ratePlanDaily).values({ ratePlanId: flex, date: NEXT, rateOverrideCents: 18000 });
@@ -190,6 +191,21 @@ describe.skipIf(!TEST_DB_URL)('booking calendar (integration)', () => {
 				const view = await executePublicQuery(SearchAvailability, searchAvailability, { property: f.slug, checkIn: DATE, checkOut: addDays(DATE, 2), ...party }, { db, now: NOW });
 				expect(view.offers.find((o) => o.ratePlanId === flex)!.quote.nights.map((n) => n.rateCents)).toEqual(prices);
 			}
+		});
+
+		it('closes every day for a party over the room limit or a cap', async () => {
+			const f = await makeProperty(db, [['Std', 10000, 1]]);
+			const roomTypeId = f.types[0]!.id;
+			await db.update(roomType).set({ maxOccupancy: 4, maxAdults: 3, maxChildren: 1 }).where(eq(roomType.id, roomTypeId));
+			const closed = Array.from({ length: 62 }, (_, i) => shut(addDays(DATE, i)));
+			for (const party of [{ adults: 3, children: 2 }, { adults: 4, children: 0 }, { adults: 1, children: 2 }]) {
+				expect((await ask(f, { roomTypeId, ...party })).days, JSON.stringify(party)).toEqual(closed);
+			}
+			expect((await ask(f, { roomTypeId, adults: 3, children: 1 })).days[0]).toEqual(open(DATE, 10000));
+
+			// No party given: the default of two adults drops to the adult cap.
+			await db.update(roomType).set({ maxAdults: 1 }).where(eq(roomType.id, roomTypeId));
+			expect((await ask(f, { roomTypeId })).days[0]).toEqual(open(DATE, 10000));
 		});
 
 		it('is closed when that rate is not sold, even if another rate is', async () => {

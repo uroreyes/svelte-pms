@@ -1,7 +1,8 @@
 <!-- The rates of one room, each with its nightly room rate and "Book now". Taxes are added up in the booking dialog. -->
 <script lang="ts">
-	import { formatDate } from '$lib/shared/domain/dates';
 	import { formatMoney } from '$lib/shared/domain/money';
+	import { extrasText } from '$lib/shared/domain/price-lines';
+	import PriceBreakdown from '$lib/shared/ui/PriceBreakdown.svelte';
 	import type { AvailabilityOffer } from '../search-availability/contract';
 	import PriceNote from './PriceNote.svelte';
 
@@ -19,6 +20,7 @@
 
 <ul class="mt-3 divide-y divide-slate-200 border-t border-slate-200">
 	{#each offers as o (o.key)}
+		{@const extras = extrasText(o.quote.nights[0], money)}
 		<li class="py-4 text-sm last:pb-0">
 			<div class="flex items-baseline justify-between gap-3">
 				<h3 class="text-lg">{o.plan.name}</h3>
@@ -28,12 +30,11 @@
 				<div class="min-w-0">
 					{#if o.plan.breakfastIncluded}<p class="text-emerald-800">Breakfast included</p>{/if}
 					{#if !o.plan.refundable}<p class="text-amber-800">No refund if you cancel</p>{:else if o.plan.freeCancellationDays != null}<p class="text-slate-600">Free cancellation until {days(o.plan.freeCancellationDays)} before</p>{/if}
+					{#if extras}<p class="text-slate-600">Price includes {extras}</p>{/if}
 					{#if o.message}<p class="text-rose-700">{o.message}</p>{/if}
 					<details class="text-slate-600">
 						<summary class="cursor-pointer py-1 underline decoration-slate-300 underline-offset-4">Price details</summary>
-						<ul>{#each o.quote.nights as n (n.date)}<li>{formatDate(n.date)}: {money(n.rateCents)}</li>{/each}</ul>
-						{#each o.quote.taxes as t (t.name)}<p>{t.name}: {money(t.amountCents)}</p>{/each}
-						<p class="font-semibold">Total: {money(o.quote.totalCents)}</p>
+						<div class="py-1"><PriceBreakdown nights={o.quote.nights} taxes={o.quote.taxes} totalCents={o.quote.totalCents} {currency} showNights /></div>
 					</details>
 				</div>
 				<button type="button" class="btn-primary ml-auto" aria-label="Book now: {o.name}, {o.plan.name}" {disabled} onclick={() => onbook(o)}>Book now</button>

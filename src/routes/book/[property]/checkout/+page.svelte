@@ -111,7 +111,7 @@
 			if (soldOut) {
 				if (!(await session.hold(draft))) return;
 			}
-			await backToRooms(`${cart.dropped} room(s) are no longer available for these dates and were removed. Choose other dates or another room.`);
+			await backToRooms(`${cart.dropped} room(s) do not fit these dates or guest numbers and were removed. Choose other dates or another room.`);
 			return;
 		}
 		if (soldOut) {
@@ -203,7 +203,7 @@
 				checkOut,
 				nights,
 				currency: property.currency,
-				rooms: kept.map((o) => ({ name: o.name, planName: o.plan.name })),
+				rooms: kept.map((o) => ({ name: o.name, planName: o.plan.name, nights: o.quote.nights })),
 				guestName: `${guest.firstName} ${guest.lastName}`,
 				paymentChoice,
 				transfer: paidBy,

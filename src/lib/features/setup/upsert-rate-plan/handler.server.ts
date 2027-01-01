@@ -8,7 +8,8 @@ export const upsertRatePlan: CommandHandler<typeof UpsertRatePlan> = async ({ id
 	const [type] = await db
 		.select()
 		.from(roomType)
-		.where(and(eq(roomType.id, input.roomTypeId), eq(roomType.propertyId, actor.propertyId)));
+		.where(and(eq(roomType.id, input.roomTypeId), eq(roomType.propertyId, actor.propertyId)))
+		.for('share'); // updateRoomType cannot lower the maximum until this plan is saved
 	if (!type) throw notFound('Room type');
 	if (input.includedOccupancy > type.maxOccupancy) throw invalid(`${type.name} sleeps at most ${type.maxOccupancy}`);
 

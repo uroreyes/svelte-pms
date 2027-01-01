@@ -4,6 +4,7 @@ import type { ApiError } from '$lib/shared/cqrs/contract';
 import { MAX_STAY_NIGHTS } from '$lib/shared/domain/availability';
 import { addDays, diffDays, isIsoDate, type IsoDate } from '$lib/shared/domain/dates';
 import { BOOKING_PAYMENT_CHOICES, TRANSFER_CHANNELS, type BookingPaymentChoice, type TransferChannel } from '$lib/shared/domain/enums';
+import type { NightRate } from '$lib/shared/domain/money';
 import type { CreatedBooking } from './create-booking/contract';
 import type { AvailabilityOffer } from './search-availability/contract';
 
@@ -43,7 +44,8 @@ export interface DoneRecord {
 	checkOut: string;
 	nights: number;
 	currency: string;
-	rooms: { name: string; planName: string }[];
+	/** Records saved by an older version lack `nights`. */
+	rooms: { name: string; planName: string; nights?: NightRate[] }[];
 	guestName: string;
 	paymentChoice: BookingPaymentChoice;
 	/** How to pay by transfer; null when paying at the hotel. Records saved by an older version lack it. */

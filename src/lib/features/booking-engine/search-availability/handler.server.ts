@@ -2,6 +2,7 @@ import { asc, eq } from 'drizzle-orm';
 import { evaluateStay } from '$lib/shared/domain/availability';
 import { nightsOf } from '$lib/shared/domain/dates';
 import { depositCentsFor, formatMoney, quoteStay } from '$lib/shared/domain/money';
+import { occupancyProblem } from '$lib/shared/domain/occupancy';
 import { evaluatePlan, priceNights } from '$lib/shared/domain/pricing';
 import { applicableRules, describeRule } from '$lib/shared/domain/tax';
 import { roomType } from '$lib/server/db/schema';
@@ -29,21 +30,24 @@ export const searchAvailability: PublicQueryHandler<typeof SearchAvailability> =
 	const offers: AvailabilityOffer[] = types.flatMap((t) => {
 		const days = inventory.get(t.id) ?? [];
 		const verdict = evaluateStay(days, nights);
-		const fits = guests <= t.maxOccupancy;
+		const problem = occupancyProblem(t, party);
+		const fits = !problem;
 		return (plans.get(t.id) ?? []).map((plan) => {
 			const pd = planDays.get(plan.id ?? '') ?? NO_DAYS;
 			const priced = priceNights(days, plan, pd, party);
 			const pv = evaluatePlan(plan, pd, nights);
 			const bookable = fits && verdict.bookable && pv.ok;
 			const reason = !fits ? 'OCCUPANCY' : !verdict.bookable ? verdict.reason : !pv.ok ? pv.reason : null;
-			const message = !fits ? `Sleeps up to ${t.maxOccupancy}` : !verdict.bookable ? verdict.message : !pv.ok ? pv.message : null;
+			const message = problem ? problem : !verdict.bookable ? verdict.message : !pv.ok ? pv.message : null;
 			return {
 				key: `${t.id}:${plan.id ?? 'std'}`,
 				roomTypeId: t.id,
 				ratePlanId: plan.id,
 				name: t.name,
-				plan: { name: plan.name, description: plan.description, refundable: plan.refundable, freeCancellationDays: plan.freeCancellationDays, breakfastIncluded: plan.breakfastIncluded },
+				plan: { name: plan.name, description: plan.description, refundable: plan.refundable, freeCancellationDays: plan.freeCancellationDays, breakfastIncluded: plan.breakfastIncluded, includedOccupancy: plan.includedOccupancy, extraAdultCents: plan.extraAdultCents, extraChildCents: plan.extraChildCents },
 				maxOccupancy: t.maxOccupancy,
+				maxAdults: t.maxAdults,
+				maxChildren: t.maxChildren,
 				amenities: t.amenities,
 				bookable,
 				unavailableReason: reason,

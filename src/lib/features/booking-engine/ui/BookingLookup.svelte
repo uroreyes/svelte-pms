@@ -6,6 +6,7 @@
 	import { diffDays, formatDate } from '$lib/shared/domain/dates';
 	import { formatMoney } from '$lib/shared/domain/money';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
+	import PriceBreakdown from '$lib/shared/ui/PriceBreakdown.svelte';
 	import { GetConfirmation, type BookingConfirmationView } from '$lib/features/booking-engine/get-confirmation/contract';
 	import BookingPaymentView from '$lib/features/booking-engine/ui/BookingPaymentView.svelte';
 
@@ -58,7 +59,7 @@
 		checkIn={booking.checkIn}
 		checkOut={booking.checkOut}
 		nights={diffDays(booking.checkIn, booking.checkOut)}
-		rooms={booking.rooms.map((r) => ({ code: r.confirmationCode, name: r.roomTypeName, planName: r.ratePlanName, totalCents: r.totalCents }))}
+		rooms={booking.rooms.map((r) => ({ code: r.confirmationCode, name: r.roomTypeName, planName: r.ratePlanName, nights: r.nights, totalCents: r.totalCents }))}
 		totalCents={booking.totalCents}
 		currency={booking.currency}
 		paymentChoice="BANK_TRANSFER"
@@ -81,9 +82,9 @@
 				<p>{booking.guestName} · {formatDate(booking.checkIn)} → {formatDate(booking.checkOut)}</p>
 				<ul class="divide-y divide-slate-100">
 					{#each booking.rooms as room (room.confirmationCode)}
-						<li class="flex justify-between py-1.5">
-							<span>{room.roomTypeName} · {room.ratePlanName} <span class="text-xs text-slate-500">({room.adults} adult(s){room.children ? `, ${room.children} child(ren)` : ''} · {roomStatusText(room.status)} · {room.confirmationCode})</span></span>
-							<span>{formatMoney(room.totalCents, booking.currency)}</span>
+						<li class="space-y-2 py-1.5">
+							<p>{room.roomTypeName} · {room.ratePlanName} <span class="text-xs text-slate-500">({room.adults} adult(s){room.children ? `, ${room.children} child(ren)` : ''} · {roomStatusText(room.status)} · {room.confirmationCode})</span></p>
+							<PriceBreakdown nights={room.nights} totalCents={room.totalCents} currency={booking.currency} totalLabel="Room total" />
 						</li>
 					{/each}
 				</ul>

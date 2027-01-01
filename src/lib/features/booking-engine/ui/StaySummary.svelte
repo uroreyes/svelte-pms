@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { diffDays, formatDate } from '$lib/shared/domain/dates';
 	import { formatMoney } from '$lib/shared/domain/money';
+	import { extrasText } from '$lib/shared/domain/price-lines';
+	import PriceBreakdown from '$lib/shared/ui/PriceBreakdown.svelte';
 	import type { AvailabilityOffer } from '../search-availability/contract';
 	import { cartTotal } from '../wizard';
 
@@ -66,6 +68,7 @@
 		<p id="stay-message" role="status" tabindex="-1" class={message ? 'rounded bg-amber-50 px-3 py-2 text-amber-900 outline-none' : 'sr-only'}>{message}</p>
 		<ul class="space-y-3">
 			{#each offers as o, i (i)}
+				{@const extras = extrasText(o.quote.nights[0], money)}
 				<li class="relative pl-9">
 					<button type="button" class="absolute -top-1.5 -left-2.5 grid size-10 place-items-center rounded-full text-slate-500 enabled:hover:bg-slate-100 enabled:hover:text-rose-700 disabled:cursor-not-allowed disabled:text-slate-300" title="Remove" aria-label="Remove room {i + 1}: {o.name}, {o.plan.name}" {disabled} onclick={() => onremove(i)}>
 						<svg aria-hidden="true" class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
@@ -77,6 +80,7 @@
 					<p class="text-slate-600">
 						{o.plan.name}{o.plan.breakfastIncluded ? ' · Breakfast included' : ''}
 					</p>
+					{#if extras}<p class="text-slate-600">{extras}</p>{/if}
 					<p class={o.plan.refundable ? 'text-emerald-800' : 'text-amber-800'}>
 						{!o.plan.refundable ? 'Non-refundable' : o.plan.freeCancellationDays != null ? `Free cancellation until ${count(o.plan.freeCancellationDays, 'day')} before` : 'Refundable'}
 					</p>
@@ -88,11 +92,10 @@
 			<summary class="cursor-pointer py-3 text-brand-700">Price details</summary>
 			<div class="space-y-3 pb-2 text-slate-600">
 				{#each offers as o, i (i)}
-					<ul>
-						{#if offers.length > 1}<li class="font-semibold">{o.name}</li>{/if}
-						{#each o.quote.nights as n (n.date)}<li class="flex justify-between gap-2 py-0.5"><span>{formatDate(n.date)}</span><span>{money(n.rateCents)}</span></li>{/each}
-						{#each o.quote.taxes as t (t.name)}<li class="flex justify-between gap-2 py-0.5"><span>{t.name}</span><span>{money(t.amountCents)}</span></li>{/each}
-					</ul>
+					<div>
+						{#if offers.length > 1}<p class="font-semibold">{o.name}</p>{/if}
+						<PriceBreakdown nights={o.quote.nights} taxes={o.quote.taxes} totalCents={o.quote.totalCents} {currency} showNights totalLabel="Room total" />
+					</div>
 				{/each}
 				{#if taxNotes.length}<p class="text-xs text-slate-500">Taxes: {taxNotes.join(' · ')}</p>{/if}
 			</div>

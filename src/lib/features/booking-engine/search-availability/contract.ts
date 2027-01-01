@@ -11,8 +11,11 @@ export interface AvailabilityOffer {
 	roomTypeId: string;
 	ratePlanId: string | null;
 	name: string;
-	plan: { name: string; description: string; refundable: boolean; freeCancellationDays: number | null; breakfastIncluded: boolean };
+	plan: { name: string; description: string; refundable: boolean; freeCancellationDays: number | null; breakfastIncluded: boolean; includedOccupancy: number; extraAdultCents: number; extraChildCents: number };
 	maxOccupancy: number;
+	/** Optional separate caps per room; null = no separate limit. */
+	maxAdults: number | null;
+	maxChildren: number | null;
 	amenities: string[];
 	bookable: boolean;
 	unavailableReason: UnavailableReason | 'OCCUPANCY' | 'PLAN_CLOSED' | 'PLAN_MIN_LOS' | null;

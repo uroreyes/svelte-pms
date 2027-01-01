@@ -1,23 +1,36 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { nightsOf } from '$lib/shared/domain/dates';
-import { quoteStay } from '$lib/shared/domain/money';
-import { evaluatePlan, planNightPrice } from '$lib/shared/domain/pricing';
+import { quoteStay, type NightRate } from '$lib/shared/domain/money';
+import { occupancyProblem } from '$lib/shared/domain/occupancy';
+import { evaluatePlan, planNight, type NightPrice, type Party, type PlanTerms } from '$lib/shared/domain/pricing';
 import { loadPlanDays, NO_DAYS, resolvePlan } from '$lib/server/domain/rate-plans';
 import { loadTaxRules } from '$lib/server/domain/taxes';
 import { reservation, reservationNight, roomType } from '$lib/server/db/schema';
 import type { CommandHandler } from '$lib/server/cqrs/execute';
 import { conflict, invalid, notFound } from '$lib/server/cqrs/errors';
-import { postedRoomDates } from '$lib/server/domain/folio';
+import { correctRoomNights, liveRoomItems, lockReservationFolios } from '$lib/server/domain/folio';
 import { enqueueAri } from '$lib/server/domain/outbox';
 import { businessDate, loadProperty } from '$lib/server/domain/property';
 import { lockReservation, moveInventory, validateStay } from '$lib/server/domain/reservations';
 import { lockAssignableUnit } from '$lib/server/domain/rooms';
 import type { ModifyReservation } from './contract';
 
+/** Price of a night whose base rate is fixed: only the plan's current charges for additional guests apply. */
+function withExtras(baseCents: number, plan: PlanTerms, party: Party): NightPrice {
+	return planNight(baseCents, { ...plan, adjustmentKind: 'NONE' }, undefined, party);
+}
+
+/** Booked base rate of a night. Nights without a breakdown: the rate minus what the old party's extras cost today. */
+function bookedBase(night: NightRate, plan: PlanTerms, oldParty: Party): number {
+	return night.baseCents ?? Math.max(0, night.rateCents - withExtras(0, plan, oldParty).rateCents);
+}
+
 /**
  * Change dates / room type / party while keeping the confirmation code.
  * Kept nights keep their booked rate unless `repriceExisting`; a room-type change re-prices everything.
- * In-house guests may only change their departure date and party (room changes → move-room).
+ * In-house guests may only change their departure date and party (room changes → move-room). Their party change
+ * keeps the booked base rate and recomputes only the extras; nights already on the bill are voided and posted again.
+ * Nights charged on a settled folio are never re-priced.
  */
 export const modifyReservation: CommandHandler<typeof ModifyReservation> = async (input, { db, actor, now }) => {
 	const p = await loadProperty(db, actor.propertyId);
@@ -44,6 +57,13 @@ export const modifyReservation: CommandHandler<typeof ModifyReservation> = async
 	} else if (arrivalChanged && next.checkIn < today) {
 		throw invalid('Arrival cannot be moved into the past');
 	}
+	// Lock order: reservation → folios → room / inventory.
+	const folios = res.status === 'CHECKED_IN' ? await lockReservationFolios(db, res.id) : [];
+	const liveItems = res.status === 'CHECKED_IN' ? await liveRoomItems(db, res.id) : [];
+	const openFolioIds = new Set(folios.filter((f) => f.status === 'OPEN').map((f) => f.id));
+	const settledItems = liveItems.filter((i) => !openFolioIds.has(i.folioId));
+	const settledDates = new Set(settledItems.map((i) => i.serviceDate));
+
 	const newNights = validateStay(next.checkIn, next.checkOut);
 	const oldNights = nightsOf(res.checkIn, res.checkOut);
 
@@ -52,14 +72,15 @@ export const modifyReservation: CommandHandler<typeof ModifyReservation> = async
 		.from(roomType)
 		.where(and(eq(roomType.id, next.roomTypeId), eq(roomType.propertyId, actor.propertyId)));
 	if (!type) throw notFound('Room type');
-	if (next.adults + next.children > type.maxOccupancy) throw invalid(`${type.name} sleeps at most ${type.maxOccupancy} guests`);
+	const party: Party = { adults: next.adults, children: next.children };
+	// A date, plan or re-price change of a booking made before the limit was lowered still passes.
+	const problem = typeChanged || partyChanged ? occupancyProblem(type, party) : null;
+	if (problem) throw invalid(`${type.name}: ${problem}`);
 
 	const removed = oldNights.filter((d) => !newNights.includes(d));
-	if (res.status === 'CHECKED_IN' && removed.length > 0) {
-		const posted = await postedRoomDates(db, res.id);
-		const charged = removed.filter((d) => posted.has(d));
-		if (charged.length > 0) throw conflict(`Room charges are already posted for ${charged.join(', ')} — void them first`);
-	}
+	const posted = new Set(liveItems.map((i) => i.serviceDate));
+	const charged = removed.filter((d) => posted.has(d));
+	if (charged.length > 0) throw conflict(`Room charges are already posted for ${charged.join(', ')} — void them first`);
 
 	const roomUnitId = typeChanged ? null : res.roomUnitId;
 	if (roomUnitId && (arrivalChanged || next.checkOut !== res.checkOut)) {
@@ -78,8 +99,7 @@ export const modifyReservation: CommandHandler<typeof ModifyReservation> = async
 		{ roomTypeId: next.roomTypeId, nights: newNights },
 		{ enforceMinLos: arrivalChanged || typeChanged }
 	);
-	const party = { adults: next.adults, children: next.children };
-	const price = (date: string) => planNightPrice(dayRates.get(date)!, plan, planDays.get(date), party);
+	const price = (date: string): NightPrice => planNight(dayRates.get(date)!, plan, planDays.get(date), party);
 
 	// Rate snapshot: drop removed nights, add new ones at today's rate, optionally re-price kept ones.
 	if (removed.length > 0) {
@@ -87,23 +107,37 @@ export const modifyReservation: CommandHandler<typeof ModifyReservation> = async
 	}
 	const added = addedNights;
 	if (added.length > 0) {
-		await db.insert(reservationNight).values(added.map((date) => ({ reservationId: res.id, date, rateCents: price(date) })));
+		await db.insert(reservationNight).values(added.map((date) => ({ reservationId: res.id, date, ...price(date) })));
 	}
-	if (input.repriceExisting || typeChanged || planChanged || partyChanged) {
-		for (const date of newNights.filter((d) => !added.includes(d))) {
+	const reprice = input.repriceExisting || typeChanged || planChanged || partyChanged;
+	const repriced = reprice ? newNights.filter((d) => !added.includes(d) && !settledDates.has(d)) : [];
+	if (repriced.length > 0) {
+		const keepBase = res.status === 'CHECKED_IN' && !input.repriceExisting;
+		const oldParty: Party = { adults: res.adults, children: res.children };
+		const booked = await db
+			.select()
+			.from(reservationNight)
+			.where(and(eq(reservationNight.reservationId, res.id), inArray(reservationNight.date, repriced)));
+		for (const night of booked) {
 			await db
 				.update(reservationNight)
-				.set({ rateCents: price(date) })
-				.where(and(eq(reservationNight.reservationId, res.id), eq(reservationNight.date, date)));
+				.set(keepBase ? withExtras(bookedBase(night, plan, oldParty), plan, party) : price(night.date))
+				.where(and(eq(reservationNight.reservationId, res.id), eq(reservationNight.date, night.date)));
 		}
 	}
+	const taxRules = await loadTaxRules(db, p);
 	const nights = await db.select({ date: reservationNight.date, rateCents: reservationNight.rateCents }).from(reservationNight).where(eq(reservationNight.reservationId, res.id));
-	const quotedTotalCents = quoteStay(nights, await loadTaxRules(db, p), next.adults + next.children).totalCents;
+	// Nights on a settled folio count as they were charged, whatever the party is now.
+	const settledCents = settledItems.reduce((s, i) => s + i.totalCents, 0);
+	const quotedTotalCents = settledCents + quoteStay(nights.filter((n) => !settledDates.has(n.date)), taxRules, next.adults + next.children).totalCents;
 
 	await db
 		.update(reservation)
 		.set({ ...next, roomUnitId, ratePlanId: plan.id, quotedTotalCents })
 		.where(eq(reservation.id, res.id));
+	if (res.status === 'CHECKED_IN') {
+		await correctRoomNights(db, { reservation: { ...res, ...next }, folios, dates: repriced, taxRules, staffUserId: actor.userId });
+	}
 
 	await enqueueAri(db, p.id, res.roomTypeId, res.checkIn, res.checkOut);
 	if (typeChanged || arrivalChanged || next.checkOut !== res.checkOut) await enqueueAri(db, p.id, next.roomTypeId, next.checkIn, next.checkOut);

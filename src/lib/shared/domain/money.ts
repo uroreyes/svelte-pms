@@ -32,6 +32,14 @@ export interface NightRate {
 	date: string;
 	/** Sell price for the night (includes any price-inclusive taxes). */
 	rateCents: Cents;
+	/** Breakdown of `rateCents`; null / absent on nights booked without one. */
+	baseCents?: Cents | null;
+	extraAdults?: number | null;
+	/** Per guest. */
+	extraAdultCents?: Cents | null;
+	extraChildren?: number | null;
+	/** Per guest. */
+	extraChildCents?: Cents | null;
 }
 
 export interface StayQuote {
