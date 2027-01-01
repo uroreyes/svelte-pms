@@ -180,17 +180,29 @@ export function createRoomBooking({
 		reveal(false);
 	}
 
-	async function removeRoom(index: number) {
-		setCart(cart.filter((_, i) => i !== index));
-		if (!draft.holdId) return;
+	/** Release the room first, then take it out of the cart. Returns why it failed; the cart is then unchanged. */
+	async function removeRoom(index: number): Promise<ApiError | null> {
+		const next = cart.filter((_, i) => i !== index);
+		if (!draft.holdId) {
+			setCart(next);
+			return null;
+		}
 		busy = true;
 		error = null;
-		const r = await hold();
-		if (!r) return;
-		if (!r.ok && r.error.code === 'CONFLICT') return resync();
-		if (!r.ok) error = r.error;
-		busy = false;
-		await showMessages();
+		const r = await hold(next);
+		if (!r) return null;
+		if (!r.ok && r.error.code !== 'CONFLICT') {
+			busy = false;
+			return r.error;
+		}
+		setCart(next);
+		// The hold had run out and another room is gone too: check the whole cart again.
+		if (!r.ok) await resync();
+		else {
+			busy = false;
+			await showMessages();
+		}
+		return null;
 	}
 
 	async function openPicker(offer: AvailabilityOffer) {

@@ -1,5 +1,7 @@
 <!-- Everything that lies over the hotel and room pages while booking: login, dates dialog and the cart bar. -->
 <script lang="ts">
+	import { tick } from 'svelte';
+	import type { ApiError } from '$lib/shared/cqrs/contract';
 	import { formatMoney } from '$lib/shared/domain/money';
 	import ErrorNote from '$lib/shared/ui/ErrorNote.svelte';
 	import BookingCalendar from '../get-calendar/BookingCalendar.svelte';
@@ -9,11 +11,31 @@
 	import HoldTimer from './HoldTimer.svelte';
 	import LoginDialog from './LoginDialog.svelte';
 	import PickTotal from './PickTotal.svelte';
+	import RemoveRoomDialog from './RemoveRoomDialog.svelte';
 
 	let { booking, hotelName, currency, mailEnabled }: { booking: RoomBooking; hotelName: string; currency: string; mailEnabled: boolean } = $props();
 
 	const money = (c: number) => formatMoney(c, currency);
 	let bottomBarHeight = $state(0);
+
+	/** Room the guest is asked to confirm removing. The key tells when the cart changed under the alert. */
+	let asked = $state<{ index: number; key: string } | null>(null);
+	let removeError = $state<ApiError | null>(null);
+	let removedMessage = $state('');
+	let removedStatus = $state<HTMLElement>();
+	const askedOffer = $derived(asked && booking.cart[asked.index]?.key === asked.key ? booking.cart[asked.index]! : null);
+
+	async function removeRoom() {
+		if (!asked || !askedOffer || booking.busy) return;
+		const name = askedOffer.name;
+		removeError = await booking.removeRoom(asked.index);
+		if (removeError) return;
+		asked = null;
+		removedMessage = `${name} was removed from your booking.`;
+		await tick();
+		// The button that had the focus is gone.
+		removedStatus?.focus({ preventScroll: true });
+	}
 	// The layout pads the page by this much, so the fixed booking bar never covers the footer.
 	$effect(() => {
 		const root = document.documentElement.style;
@@ -61,7 +83,10 @@
 				{#each booking.cart as o, i (i)}
 					<li class="flex items-center justify-between gap-3 sm:justify-start">
 						<span class="min-w-0 truncate">{o.name} · {o.plan.name}</span>
-						<button type="button" class="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 enabled:hover:text-rose-700 disabled:cursor-not-allowed disabled:text-slate-300" title="Remove" aria-label="Remove room {i + 1}: {o.name}, {o.plan.name}" disabled={booking.busy} onclick={() => booking.removeRoom(i)}><svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6m0-6-6 6" /></svg></button>
+						<button type="button" class="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 enabled:hover:text-rose-700 disabled:cursor-not-allowed disabled:text-slate-300" title="Remove" aria-label="Remove room {i + 1}: {o.name}, {o.plan.name}" disabled={booking.busy} onclick={() => {
+							removeError = null;
+							asked = { index: i, key: o.key };
+						}}><svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6m0-6-6 6" /></svg></button>
 					</li>
 				{/each}
 			</ul>
@@ -75,4 +100,10 @@
 			</div>
 		</div>
 	</section>
+{/if}
+
+<p bind:this={removedStatus} role="status" tabindex="-1" class="sr-only">{removedMessage}</p>
+
+{#if askedOffer}
+	<RemoveRoomDialog offer={askedOffer} last={false} busy={booking.busy} error={removeError} onremove={removeRoom} onclose={() => (asked = null)} />
 {/if}
